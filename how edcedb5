@@ -1,0 +1,48 @@
+[33medcedb5[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mfeature/driver-tools-ui[m[33m, [m[1;31morigin/feature/driver-tools-ui[m[33m)[m Improve route planning, settings, and auth flow
+[33mca9ad63[m Fix maps preview and tracking rules
+[33mcb2ec02[m Polish responsive app UI and admin tools
+[33mfe3f192[m Complete school tracking and travel flows
+[33m681cf3e[m Fix navigation: allow free tab navigation when authorized
+[33mef69814[m Improve password field visibility and placeholder
+[33m30e3f5d[m Improve signup form styling and visibility
+[33m2a709b2[m Add admin role promotion via passcode in settings
+[33me1e1a5b[m Fix service selection and role switching - fix order and remove Admin
+[33m660de38[m Rename Vehicle & Travel to Travel & Rides and update text
+[33me16ed94[m Add service-specific roles to login screen
+[33m21338a3[m Add back button to login screen for service selection
+[33m471b887[m Fix auth flow routing: allow service selection > login > dashboard
+[33md34a745[m Fix routing: Service Selector shows FIRST for all unauthorized users
+[33mb408f29[m Change app flow: Service Selector FIRST, then Login, then Dashboard
+[33m136a92d[m Style Travel Dashboard screens to match login design system
+[33mb879712[m style: Redesign Travel Dashboard to match login screen design system
+[33m20df4de[m docs: Add comprehensive quick start guide for developers
+[33m83a1e3e[m docs: Add detailed session summary with code review findings
+[33m941108e[m docs: Add comprehensive final implementation checklist
+[33medf5389[m fix: Include multi-service fields in Firestore user profile operations
+[33m551f82d[m fix: Critical navigation routing - show service selector after login
+[33m8c75097[m docs: Add Phase 3 completion summary - Ride & Travel service complete
+[33mff53990[m feat: Add Ride & Travel service with Book Appointment and Monitor Trip screens
+[33me2b2430[m fix: Wrap useBottomTabBarHeight in try-catch to prevent TabBar context error
+[33mc0ef880[m docs: Add service selector implementation complete summary
+[33m22dc437[m docs: Add Phase 2 completion summary - Multi-service architecture complete
+[33m8fbff0d[m docs: Add visual screen mockups and user flow for service selector
+[33m0f1af7f[m docs: Add service selector UI documentation and user flow guide
+[33m7649ee7[m feat: Add service selector screen for login flow
+[33m7d988c9[m docs: Add quick start guide for developers
+[33m60c8f6f[m docs: Add Phase 2 completion summary and roadmap
+[33m59a32a4[m docs: Add comprehensive testing and deployment guide
+[33m3bd6beb[m feat: Add multi-service architecture for school transport and vehicle & travel
+[33ma742064[m feat: Add web-specific track screen placeholder
+[33m4cd7cae[m config: Add EAS project ID to app.config.js for cloud builds
+[33mbd39610[m docs: Add comprehensive migration summary and testing guide
+[33mc7fd942[m fix: Add BlobModule mock and FileReaderModule stub to prevent TurboModuleRegistry errors
+[33m9530dc1[m fix: Conditionally load react-native-maps for native only
+[33ma925083[m fix: Enhance TurboModuleRegistry mock to intercept FileReaderModule at runtime
+[33m44ce036[m docs: Add comprehensive testing guide for Expo 58 app
+[33m3f5d766[m docs: Add comprehensive Expo 58 migration summary and completion report
+[33m3e5f5b6[m fix: Resolve Expo 58 compatibility issues with polyfills and type fixes
+[33mbdb4ff1[m fix: add dotenv dependency for app.config.js
+[33mabe6058[m upgrade: bump Expo SDK 53→58, upgrade all expo-* packages
+[33me34ef71[m build: add .env to gitignore and configure environment variables
+[33m3ba59e5[m feat: add Firebase security rules and configuration
+[33mbe59e0f[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmain[m[33m)[m fix: security, tests, types, and CVE vulnerabilities

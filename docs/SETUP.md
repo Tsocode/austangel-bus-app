@@ -31,7 +31,9 @@ Do not commit `.env`, `.env.local`, Stripe secret keys, or Firebase service-acco
 
 ## Start local Firebase emulators
 
-The app connects to emulators when `EXPO_PUBLIC_USE_FIREBASE_EMULATORS=true` is set. For Android Emulator, set `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=10.0.2.2`; for a physical device, use the development computer's LAN IPv4 address; for iOS Simulator or a local web browser, use `127.0.0.1`.
+The app connects Auth, Firestore, Realtime Database and Functions to emulators when `EXPO_PUBLIC_USE_FIREBASE_EMULATORS=true` is set. Expo loads `.env.local` before `.env`, so check both files when troubleshooting. Set the flag to `false` or remove it to use the live Firebase project, and restart Expo after changing it. Emulator accounts and data are separate from live accounts and data.
+
+For Android Emulator, set `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=10.0.2.2`; for a physical device, use the development computer's LAN IPv4 address; for iOS Simulator or a local web browser, use `127.0.0.1`. Start all four emulators before opening the app; otherwise Firebase requests can time out.
 
 In terminal 1, from the project root:
 

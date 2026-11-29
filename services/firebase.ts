@@ -10,7 +10,7 @@ import {
 import * as FirebaseAuth from 'firebase/auth';
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 import { connectDatabaseEmulator, Database, getDatabase } from 'firebase/database';
-import { connectFirestoreEmulator, Firestore, getFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, Firestore, initializeFirestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, Functions, getFunctions } from 'firebase/functions';
 import { Platform } from 'react-native';
 
@@ -73,13 +73,18 @@ if (Platform.OS === 'web') {
   }
 }
 
-const db: Firestore = getFirestore(app);
+const db: Firestore = initializeFirestore(app, {
+  experimentalForceLongPolling: true,
+});
 const realtimeDb: Database = getDatabase(app);
 const functions: Functions = getFunctions(app);
 
 if (process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATORS === 'true') {
   const emulatorHost = process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST ??
     (Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1');
+  console.warn(
+    `Firebase emulators enabled at ${emulatorHost}; Auth, Firestore, Realtime Database and Functions will not use the live project.`
+  );
   connectAuthEmulator(auth, `http://${emulatorHost}:9099`, { disableWarnings: true });
   connectFirestoreEmulator(db, emulatorHost, 8080);
   connectDatabaseEmulator(realtimeDb, emulatorHost, 9000);

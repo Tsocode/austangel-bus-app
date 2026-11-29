@@ -1,0 +1,1926 @@
+[33mcommit edcedb57ffcd23377a0abe8392a162d256e1a31a[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mfeature/driver-tools-ui[m[33m, [m[1;31morigin/feature/driver-tools-ui[m[33m)[m
+Author: Tsocode <oatsagbede@gmail.com>
+Date:   Mon Nov 23 16:42:28 2026 -0500
+
+    Improve route planning, settings, and auth flow
+
+[1mdiff --git a/.gitignore b/.gitignore[m
+[1mindex 80712a7..08fad4d 100644[m
+[1m--- a/.gitignore[m
+[1m+++ b/.gitignore[m
+[36m@@ -30,6 +30,9 @@[m [mfirebase-debug.*.log[m
+ firestore-debug.log[m
+ database-debug.log[m
+ android/app/debug.keystore[m
+[32m+[m[32mdocs/testing/test-accounts.local.csv[m
+[32m+[m[32mdocs/testing/test-accounts.local.md[m
+[32m+[m[32mscripts/seed-local-test-users.local.cjs[m
+ [m
+ # macOS[m
+ .DS_Store[m
+[1mdiff --git a/README.md b/README.md[m
+[1mindex 4dad217..5f7f39a 100644[m
+[1m--- a/README.md[m
+[1m+++ b/README.md[m
+[36m@@ -23,6 +23,7 @@[m [mLive school GPS is sent while Driver Tools is open and a trip is active. Backgro[m
+ [m
+ - [Setup and local emulators](docs/SETUP.md)[m
+ - [Feature behavior and limits](docs/FEATURES.md)[m
+[32m+[m[32m- [Austangel User Guide](docs/USER_GUIDE.md)[m
+ - [Security configuration and known release work](docs/SECURITY.md)[m
+ - [Travel payment setup](docs/TRAVEL_PAYMENTS.md)[m
+ - [Privacy and data retention](PRIVACY_POLICY.md)[m
+[1mdiff --git a/app/(auth)/login.tsx b/app/(auth)/login.tsx[m
+[1mindex 25fa389..163fe03 100644[m
+[1m--- a/app/(auth)/login.tsx[m
+[1m+++ b/app/(auth)/login.tsx[m
+[36m@@ -18,7 +18,7 @@[m [mimport {[m
+ } from 'react-native';[m
+ [m
+ import { SchoolRole, TravelRole, UserRole } from '@/models/user';[m
+[31m-import { getUserProfile, upsertUserProfile } from '@/services/firestore/users';[m
+[32m+[m[32mimport { upsertUserProfile } from '@/services/firestore/users';[m
+ import { auth } from '@/services/firebase';[m
+ import { useAuthContext } from '@/providers/AuthProvider';[m
+ import { Colors } from '@/constants/Colors';[m
+[36m@@ -37,6 +37,14 @@[m [mconst TRAVEL_ROLES: { label: string; value: UserRole; description: string }[] =[m
+ ];[m
+ [m
+ type AuthMode = 'signin' | 'signup';[m
+[32m+[m[32mconst SUBMIT_TIMEOUT_MS = 20_000;[m
+[32m+[m
+[32m+[m[32mfunction withTimeout<T>(operation: Promise<T>, message: string, timeoutMs = SUBMIT_TIMEOUT_MS): Promise<T> {[m
+[32m+[m[32m  return new Promise((resolve, reject) => {[m
+[32m+[m[32m    const timeout = setTimeout(() => reject(new Error(message)), timeoutMs);[m
+[32m+[m[32m    operation.then(resolve, reject).finally(() => clearTimeout(timeout));[m
+[32m+[m[32m  });[m
+[32m+[m[32m}[m
+ [m
+ export default function AuthLandingScreen() {[m
+   const router = useRouter();[m
+[36m@@ -117,15 +125,21 @@[m [mexport default function AuthLandingScreen() {[m
+     try {[m
+       Keyboard.dismiss();[m
+       if (mode === 'signin') {[m
+[31m-        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);[m
+[31m-        const existingProfile = await getUserProfile(credential.user.uid);[m
+[31m-        if (existingProfile) await upsertUserProfile({ ...existingProfile, primaryService: selectedService });[m
+[32m+[m[32m        await withTimeout([m
+[32m+[m[32m          signInWithEmailAndPassword(auth, email.trim(), password),[m
+[32m+[m[32m          'Sign-in timed out. Check your connection and make sure Firebase is reachable.'[m
+[32m+[m[32m        );[m
+[32m+[m[32m        // Profile loading and service saving happen in AuthProvider; they must[m
+[32m+[m[32m        // not hold this screen open after Firebase Authentication succeeds.[m
+         await switchService?.(selectedService);[m
+         router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');[m
+       } else {[m
+         const { firstName, lastName } = splitName(displayName);[m
+[31m-        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);[m
+[31m-        await upsertUserProfile({[m
+[32m+[m[32m        const credential = await withTimeout([m
+[32m+[m[32m          createUserWithEmailAndPassword(auth, email.trim(), password),[m
+[32m+[m[32m          'Account creation timed out. Check your connection and make sure Firebase is reachable.'[m
+[32m+[m[32m        );[m
+[32m+[m[32m        await withTimeout(upsertUserProfile({[m
+           id: credential.user.uid,[m
+           email: credential.user.email ?? email.trim(),[m
+           role,[m
+[36m@@ -136,18 +150,25 @@[m [mexport default function AuthLandingScreen() {[m
+           lastName,[m
+           displayName: displayName || credential.user.email || 'Austangel User',[m
+           createdAt: Date.now(),[m
+[31m-        });[m
+[32m+[m[32m        }), 'Profile setup timed out. Your account was created, but setup could not finish.', 15_000);[m
+         await switchService?.(selectedService);[m
+         router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');[m
+       }[m
+ [m
+     } catch (error) {[m
+[31m-      console.error('Auth failed:', error);[m
+[31m-      const message =[m
+[31m-        error instanceof Error[m
+[31m-          ? error.message[m
+[31m-          : 'We could not complete the request. Please try again.';[m
+[31m-      Alert.alert(mode === 'signin' ? 'Login Error' : 'Signup Error', message);[m
+[32m+[m[32m      const authError = error as { code?: string; message?: string };[m
+[32m+[m[32m      const messages: Record<string, string> = {[m
+[32m+[m[32m        'auth/user-not-found': 'No account was found for this email. Choose Create Account to register it first.',[m
+[32m+[m[32m        'auth/invalid-credential': 'We could not sign you in. Check your email and password, or choose Create Account if you are new.',[m
+[32m+[m[32m        'auth/wrong-password': 'That password is incorrect. Check it and try again.',[m
+[32m+[m[32m        'auth/email-already-in-use': 'An account already uses this email. Switch to Sign In.',[m
+[32m+[m[32m        'auth/weak-password': 'Choose a stronger password with at least 8 characters, including uppercase, lowercase, and a number.',[m
+[32m+[m[32m        'auth/invalid-email': 'Enter a valid email address.',[m
+[32m+[m[32m        'auth/network-request-failed': 'Could not reach Firebase. Check your connection and try again.',[m
+[32m+[m[32m      };[m
+[32m+[m[32m      const message = (authError.code && messages[authError.code]) ||[m
+[32m+[m[32m        authError.message || 'We could not complete the request. Please try again.';[m
+[32m+[m[32m      Alert.alert(mode === 'signin' ? 'Sign-in failed' : 'Account creation failed', message);[m
+     } finally {[m
+       setIsSubmitting(false);[m
+     }[m
+[1mdiff --git a/app/(tabs)/help.tsx b/app/(tabs)/help.tsx[m
+[1mindex 398f37d..3b06b0a 100644[m
+[1m--- a/app/(tabs)/help.tsx[m
+[1m+++ b/app/(tabs)/help.tsx[m
+[36m@@ -7,23 +7,6 @@[m [mimport { Colors } from '@/constants/Colors';[m
+ import { Layout } from '@/constants/Layout';[m
+ import { useColorScheme } from '@/hooks/useColorScheme';[m
+ [m
+[31m-const FAQS = [[m
+[31m-  {[m
+[31m-    question: 'How do I start tracking a bus?',[m
+[31m-    answer:[m
+[31m-      'Make sure your profile is linked to a bus or a child. Then open Track and select the bus.',[m
+[31m-  },[m
+[31m-  {[m
+[31m-    question: 'What if the bus location looks stale?',[m
+[31m-    answer:[m
+[31m-      'Stale locations usually mean the driver has not started the trip or has poor signal.',[m
+[31m-  },[m
+[31m-  {[m
+[31m-    question: 'How do I report a problem?',[m
+[31m-    answer: 'Open the Report issue button on Home or send a note from the Help screen.',[m
+[31m-  },[m
+[31m-];[m
+[31m-[m
+ export default function HelpScreen() {[m
+   const colorScheme = useColorScheme() ?? 'light';[m
+   const theme = Colors[colorScheme];[m
+[36m@@ -42,36 +25,35 @@[m [mexport default function HelpScreen() {[m
+       <ScrollView contentContainerStyle={[styles.container, { backgroundColor: palette.screenBg }]}>[m
+       <SettingsButton style={styles.toolbar} />[m
+       <ThemedView style={[styles.hero, { backgroundColor: palette.heroBg }]}>[m
+[31m-        <ThemedText type="title">Help & Support</ThemedText>[m
+[32m+[m[32m        <ThemedText type="title">Austangel User Guide</ThemedText>[m
+         <ThemedText type="default" style={[styles.subtle, { color: palette.textMuted }]}>[m
+[31m-          Answers to common questions, plus ways to contact the team.[m
+[32m+[m[32m          Help for families, drivers, attendants, and administrators.[m
+         </ThemedText>[m
+       </ThemedView>[m
+ [m
+       <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[31m-        <ThemedText type="subtitle">Quick help</ThemedText>[m
+[31m-        <View style={styles.list}>[m
+[31m-          <Text style={[styles.listItem, { color: palette.textStrong }]}>• Track your assigned bus in real time</Text>[m
+[31m-          <Text style={[styles.listItem, { color: palette.textStrong }]}>• Check in riders as they board or drop off</Text>[m
+[31m-          <Text style={[styles.listItem, { color: palette.textStrong }]}>• Report issues directly to the admin team</Text>[m
+[31m-        </View>[m
+[32m+[m[32m        <ThemedText type="subtitle">Getting started</ThemedText>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Choose School Transport or Travel & Rides, then sign in or create an account. Your tabs and access depend on your account role and assignments. A new account does not automatically receive a bus, child, route, or admin access.</Text>[m
+[32m+[m[32m      </ThemedView>[m
+[32m+[m
+[32m+[m[32m      <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[32m+[m[32m        <ThemedText type="subtitle">School Transport tracking</ThemedText>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Parents can view buses assigned to their children. Open Track and select an available bus. Bus live means a recent GPS point arrived; GPS signal lost means the last point is over two minutes old; Waiting for GPS means no point has arrived yet.</Text>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Drivers start and finish trips from Driver Tools. Bus GPS is shared only while the trip is active, Driver Tools remains open, location permission is allowed, and the device has network access. Attendants record boarding and drop-off check-ins during an active trip. Drivers and attendants without a bus assignment can still use the personal route planner.</Text>[m
+       </ThemedView>[m
+ [m
+       <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[31m-        <ThemedText type="subtitle">FAQ</ThemedText>[m
+[31m-        {FAQS.map((item) => ([m
+[31m-          <View key={item.question} style={styles.faqRow}>[m
+[31m-            <Text style={[styles.faqQuestion, { color: palette.textStrong }]}>{item.question}</Text>[m
+[31m-            <Text style={[styles.faqAnswer, { color: palette.textSubtle }]}>{item.answer}</Text>[m
+[31m-          </View>[m
+[31m-        ))}[m
+[32m+[m[32m        <ThemedText type="subtitle">Route planning and map</ThemedText>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Expand Plan Your Route and tap either field. Search for a place, use My Current Location, or choose a point on the map. Location permission is requested only when you choose current location; address search and map selection remain available if permission is denied. Swap Locations reverses the endpoints. Plan Route shows distance, estimated time, and a preview when the routing service returns them.</Text>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Route planning is a personal preview only. It does not change the school's assigned route or official stops, and the estimate is not live traffic guidance.</Text>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Use the map search, + and − zoom, current-focus, refresh, and fullscreen controls. Fullscreen bus details can be hidden or shown with the bus button.</Text>[m
+       </ThemedView>[m
+ [m
+       <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[31m-        <ThemedText type="subtitle">Contact</ThemedText>[m
+[31m-        <Text style={[styles.contactText, { color: palette.textStrong }]}>Support email: support@austangel.com</Text>[m
+[31m-        <Text style={[styles.contactText, { color: palette.textStrong }]}>Phone: +234 (0) 800-123-4567</Text>[m
+[31m-        <Text style={[styles.contactText, { color: palette.textStrong }]}>Hours: Mon–Fri, 8:00am–6:00pm</Text>[m
+[32m+[m[32m        <ThemedText type="subtitle">Settings, privacy, and help</ThemedText>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>Settings sections open when tapped. Notification switches currently save preferences on this device; push alerts and delivered weekly summaries are not active. Admin promotion is verified by the server. Never share an admin code.</Text>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textStrong }]}>For a missing bus, route, child, or staff assignment, contact your school or app administrator. If GPS is missing or old, ask the driver to check the active trip, location permission, Driver Tools, and connectivity.</Text>[m
+[32m+[m[32m        <Text style={[styles.guideText, { color: palette.textSubtle }]}>Background location collection, offline GPS upload, and location-history playback are not available. See the app Privacy Policy for data handling details.</Text>[m
+       </ThemedView>[m
+       </ScrollView>[m
+     </View>[m
+[36m@@ -109,28 +91,5 @@[m [mconst styles = StyleSheet.create({[m
+     borderColor: '#E5E7EB',[m
+     gap: 10,[m
+   },[m
+[31m-  list: {[m
+[31m-    gap: 6,[m
+[31m-  },[m
+[31m-  listItem: {[m
+[31m-    fontSize: 14,[m
+[31m-    color: '#1F2937',[m
+[31m-  },[m
+[31m-  faqRow: {[m
+[31m-    gap: 4,[m
+[31m-  },[m
+[31m-  faqQuestion: {[m
+[31m-    fontSize: 14,[m
+[31m-    fontWeight: '700',[m
+[31m-    color: '#0F172A',[m
+[31m-  },[m
+[31m-  faqAnswer: {[m
+[31m-    fontSize: 13,[m
+[31m-    color: '#475569',[m
+[31m-    lineHeight: 18,[m
+[31m-  },[m
+[31m-  contactText: {[m
+[31m-    fontSize: 13,[m
+[31m-    color: '#111827',[m
+[31m-  },[m
+[32m+[m[32m  guideText: { fontSize: 14, lineHeight: 21 },[m
+ });[m
+[1mdiff --git a/app/(tabs)/index.tsx b/app/(tabs)/index.tsx[m
+[1mindex 2beb4d8..5ac9bba 100644[m
+[1m--- a/app/(tabs)/index.tsx[m
+[1m+++ b/app/(tabs)/index.tsx[m
+[36m@@ -130,8 +130,15 @@[m [mexport default function HomeScreen() {[m
+       <ThemedView style={styles.card}>[m
+         <ThemedText type="subtitle">Support</ThemedText>[m
+         <ThemedText type="default" style={styles.supportText}>[m
+[31m-          Need help? Email support@austangel.com or call +234 (0) 800-123-4567.[m
+[32m+[m[32m          Need help with an account, route, or bus assignment? Contact your school or app administrator.[m
+         </ThemedText>[m
+[32m+[m[32m        <Pressable[m
+[32m+[m[32m          accessibilityRole="button"[m
+[32m+[m[32m          accessibilityLabel="Open Austangel user guide"[m
+[32m+[m[32m          onPress={() => router.push('/help')}[m
+[32m+[m[32m          style={styles.helpButton}>[m
+[32m+[m[32m          <Text style={styles.helpButtonText}>Open User Guide</Text>[m
+[32m+[m[32m        </Pressable>[m
+       </ThemedView>[m
+     </ScrollView>[m
+   );[m
+[36m@@ -320,4 +327,6 @@[m [mconst styles = StyleSheet.create({[m
+   supportText: {[m
+     color: '#111827',[m
+   },[m
+[32m+[m[32m  helpButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#087E83', marginTop: 8 },[m
+[32m+[m[32m  helpButtonText: { color: '#fff', fontWeight: '700', fontSize: 14 },[m
+ });[m
+[1mdiff --git a/app/(tabs)/settings.tsx b/app/(tabs)/settings.tsx[m
+[1mindex 74ab2d8..51b5192 100644[m
+[1m--- a/app/(tabs)/settings.tsx[m
+[1m+++ b/app/(tabs)/settings.tsx[m
+[36m@@ -1,10 +1,11 @@[m
+[31m-import { Pressable, ScrollView, StyleSheet, Switch, Text, View, TextInput, Alert, KeyboardAvoidingView, Platform, Keyboard, ActivityIndicator, useWindowDimensions } from 'react-native';[m
+[32m+[m[32mimport { Pressable, ScrollView, StyleSheet, Switch, Text, View, TextInput, Alert, KeyboardAvoidingView, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';[m
+ import { useEffect, useState } from 'react';[m
+ import MaterialIcons from '@expo/vector-icons/MaterialIcons';[m
+ import AsyncStorage from '@react-native-async-storage/async-storage';[m
+ [m
+ import { ThemedText } from '@/components/ThemedText';[m
+ import { ThemedView } from '@/components/ThemedView';[m
+[32m+[m[32mimport { AccordionSection } from '@/components/ui/AccordionSection';[m
+ import { Colors } from '@/constants/Colors';[m
+ import { Layout } from '@/constants/Layout';[m
+ import { useColorScheme } from '@/hooks/useColorScheme';[m
+[36m@@ -33,10 +34,15 @@[m [mexport default function SettingsScreen() {[m
+   const [showAdminCode, setShowAdminCode] = useState(false);[m
+   const [isPromotingToAdmin, setIsPromotingToAdmin] = useState(false);[m
+   const [isRebuildingAccessMaps, setIsRebuildingAccessMaps] = useState(false);[m
+[31m-  const [weeklySummaryEnabled, setWeeklySummaryEnabled] = useState(false);[m
+[31m-  const [isLoadingWeeklySummary, setIsLoadingWeeklySummary] = useState(true);[m
+[32m+[m[32m  const [notificationPreferences, setNotificationPreferences] = useState({[m
+[32m+[m[32m    tripUpdates: true,[m
+[32m+[m[32m    delayAlerts: true,[m
+[32m+[m[32m    weeklySummary: false,[m
+[32m+[m[32m  });[m
+[32m+[m[32m  const [loadedNotificationPreferencesFor, setLoadedNotificationPreferencesFor] = useState<string | null>(null);[m
+   const { width } = useWindowDimensions();[m
+   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;[m
+[32m+[m[32m  const isLoadingNotificationPreferences = !profile?.id || loadedNotificationPreferencesFor !== profile.id;[m
+   const colorScheme = useColorScheme() ?? 'light';[m
+   const isDark = colorScheme === 'dark';[m
+   const theme = Colors[colorScheme];[m
+[36m@@ -56,37 +62,41 @@[m [mexport default function SettingsScreen() {[m
+   useEffect(() => {[m
+     let active = true;[m
+     const userId = profile?.id;[m
+[31m-    if (!userId) {[m
+[31m-      setWeeklySummaryEnabled(false);[m
+[31m-      setIsLoadingWeeklySummary(false);[m
+[31m-      return;[m
+[31m-    }[m
+[31m-[m
+[31m-    setIsLoadingWeeklySummary(true);[m
+[31m-    AsyncStorage.getItem(`settings:weekly-summary:${userId}`)[m
+[31m-      .then((storedValue) => {[m
+[31m-        if (active) setWeeklySummaryEnabled(storedValue === 'true');[m
+[32m+[m[32m    if (!userId) return;[m
+[32m+[m[32m    Promise.all([[m
+[32m+[m[32m      AsyncStorage.getItem(`settings:trip-updates:${userId}`),[m
+[32m+[m[32m      AsyncStorage.getItem(`settings:delay-alerts:${userId}`),[m
+[32m+[m[32m      AsyncStorage.getItem(`settings:weekly-summary:${userId}`),[m
+[32m+[m[32m    ])[m
+[32m+[m[32m      .then(([tripUpdates, delayAlerts, weeklySummary]) => {[m
+[32m+[m[32m        if (active) setNotificationPreferences({[m
+[32m+[m[32m          tripUpdates: tripUpdates == null ? true : tripUpdates === 'true',[m
+[32m+[m[32m          delayAlerts: delayAlerts == null ? true : delayAlerts === 'true',[m
+[32m+[m[32m          weeklySummary: weeklySummary === 'true',[m
+[32m+[m[32m        });[m
+       })[m
+       .catch((error) => {[m
+[31m-        console.warn('Could not load weekly summary preference:', error);[m
+[32m+[m[32m        console.warn('Could not load notification preferences:', error);[m
+[32m+[m[32m        if (active) setNotificationPreferences({ tripUpdates: true, delayAlerts: true, weeklySummary: false });[m
+       })[m
+       .finally(() => {[m
+[31m-        if (active) setIsLoadingWeeklySummary(false);[m
+[32m+[m[32m        if (active) setLoadedNotificationPreferencesFor(userId);[m
+       });[m
+ [m
+     return () => { active = false; };[m
+   }, [profile?.id]);[m
+ [m
+[31m-  const handleWeeklySummaryChange = async (enabled: boolean) => {[m
+[32m+[m[32m  const handleNotificationPreferenceChange = async (key: keyof typeof notificationPreferences, enabled: boolean) => {[m
+     const userId = profile?.id;[m
+     if (!userId) return;[m
+[31m-    const previousValue = weeklySummaryEnabled;[m
+[31m-    setWeeklySummaryEnabled(enabled);[m
+[32m+[m[32m    const previousPreferences = notificationPreferences;[m
+[32m+[m[32m    setNotificationPreferences((current) => ({ ...current, [key]: enabled }));[m
+[32m+[m[32m    const storageKey = key === 'weeklySummary' ? 'weekly-summary' : key === 'tripUpdates' ? 'trip-updates' : 'delay-alerts';[m
+     try {[m
+[31m-      await AsyncStorage.setItem(`settings:weekly-summary:${userId}`, String(enabled));[m
+[32m+[m[32m      await AsyncStorage.setItem(`settings:${storageKey}:${userId}`, String(enabled));[m
+     } catch (error) {[m
+[31m-      console.error('Could not save weekly summary preference:', error);[m
+[31m-      setWeeklySummaryEnabled(previousValue);[m
+[32m+[m[32m      console.warn(`Could not save ${storageKey} preference:`, error);[m
+[32m+[m[32m      setNotificationPreferences(previousPreferences);[m
+       Alert.alert('Could not save setting', 'Please try again.');[m
+     }[m
+   };[m
+[36m@@ -236,39 +246,46 @@[m [mexport default function SettingsScreen() {[m
+         </Text>[m
+       </ThemedView>[m
+ [m
+[31m-      <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[31m-        <ThemedText type="subtitle">Notifications</ThemedText>[m
+[32m+[m[32m      <AccordionSection title="Notifications" subtitle="Manage your alerts and updates" icon="notifications-none" borderColor={palette.border} backgroundColor={palette.cardBg} textColor={palette.textStrong} mutedColor={palette.textMuted} tintColor={theme.tint}>[m
+         <View style={styles.settingRow}>[m
+           <Text style={[styles.settingLabel, { color: palette.textStrong }]}>Trip updates</Text>[m
+           <Switch[m
+             trackColor={{ false: palette.toggleTrack, true: theme.tint }}[m
+[31m-            value[m
+[32m+[m[32m            value={notificationPreferences.tripUpdates}[m
+[32m+[m[32m            onValueChange={(enabled) => handleNotificationPreferenceChange('tripUpdates', enabled)}[m
+[32m+[m[32m            disabled={isLoadingNotificationPreferences || !profile?.id}[m
+             accessibilityLabel="Toggle trip updates"[m
+[32m+[m[32m            accessibilityState={{ checked: notificationPreferences.tripUpdates, disabled: isLoadingNotificationPreferences || !profile?.id }}[m
+           />[m
+         </View>[m
+         <View style={styles.settingRow}>[m
+           <Text style={[styles.settingLabel, { color: palette.textStrong }]}>Delay alerts</Text>[m
+           <Switch[m
+             trackColor={{ false: palette.toggleTrack, true: theme.tint }}[m
+[31m-            value[m
+[32m+[m[32m            value={notificationPreferences.delayAlerts}[m
+[32m+[m[32m            onValueChange={(enabled) => handleNotificationPreferenceChange('delayAlerts', enabled)}[m
+[32m+[m[32m            disabled={isLoadingNotificationPreferences || !profile?.id}[m
+             accessibilityLabel="Toggle delay alerts"[m
+[32m+[m[32m            accessibilityState={{ checked: notificationPreferences.delayAlerts, disabled: isLoadingNotificationPreferences || !profile?.id }}[m
+           />[m
+         </View>[m
+         <View style={styles.settingRow}>[m
+           <Text style={[styles.settingLabel, { color: palette.textStrong }]}>Weekly summary</Text>[m
+           <Switch[m
+             trackColor={{ false: palette.toggleTrack, true: theme.tint }}[m
+[31m-            value={weeklySummaryEnabled}[m
+[31m-            onValueChange={handleWeeklySummaryChange}[m
+[31m-            disabled={isLoadingWeeklySummary || !profile?.id}[m
+[32m+[m[32m            value={notificationPreferences.weeklySummary}[m
+[32m+[m[32m            onValueChange={(enabled) => handleNotificationPreferenceChange('weeklySummary', enabled)}[m
+[32m+[m[32m            disabled={isLoadingNotificationPreferences || !profile?.id}[m
+             accessibilityLabel="Toggle weekly summary"[m
+[31m-            accessibilityState={{ checked: weeklySummaryEnabled, disabled: isLoadingWeeklySummary || !profile?.id }}[m
+[32m+[m[32m            accessibilityState={{ checked: notificationPreferences.weeklySummary, disabled: isLoadingNotificationPreferences || !profile?.id }}[m
+           />[m
+         </View>[m
+[31m-      </ThemedView>[m
+[32m+[m[32m        <Text style={[styles.subtle, { color: palette.textSubtle, fontSize: 12 }]}>[m
+[32m+[m[32m          Preferences are saved on this device. Push and weekly summary delivery are not active yet.[m
+[32m+[m[32m        </Text>[m
+[32m+[m[32m      </AccordionSection>[m
+ [m
+[31m-      <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[31m-        <ThemedText type="subtitle">Account</ThemedText>[m
+[32m+[m[32m      <AccordionSection title="Account" subtitle="Profile, permissions & access" icon="manage-accounts" borderColor={palette.border} backgroundColor={palette.cardBg} textColor={palette.textStrong} mutedColor={palette.textMuted} tintColor={theme.tint}>[m
+         <Text style={[styles.subtle, { color: palette.textMuted }]}>[m
+           Email: {profile?.email}[m
+         </Text>[m
+[36m@@ -276,7 +293,7 @@[m [mexport default function SettingsScreen() {[m
+           Current Role: <Text style={{ fontWeight: '700', color: palette.textStrong }}>{profile?.role}</Text>[m
+         </Text>[m
+         {primaryService === 'school' && ([m
+[31m-          <View style={{ marginTop: 12, gap: 10, paddingBottom: 80 }}>[m
+[32m+[m[32m          <View style={{ marginTop: 12, gap: 10 }}>[m
+             <Text style={[styles.subtle, { color: palette.textMuted, fontSize: 12 }]}>[m
+               {profile?.role === 'admin'[m
+                 ? 'Enter the admin code to refresh secure server access.'[m
+[36m@@ -338,11 +355,10 @@[m [mexport default function SettingsScreen() {[m
+             </Pressable>[m
+           </View>[m
+         )}[m
+[31m-      </ThemedView>[m
+[32m+[m[32m      </AccordionSection>[m
+ [m
+       {__DEV__ ? ([m
+[31m-        <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>[m
+[31m-          <ThemedText type="subtitle">Developer</ThemedText>[m
+[32m+[m[32m        <AccordionSection title="Developer" subtitle="Diagnostics and development tools" icon="build-circle" borderColor={palette.border} backgroundColor={palette.cardBg} textColor={palette.textStrong} mutedColor={palette.textMuted} tintColor={theme.tint}>[m
+           <Text style={[styles.subtle, { color: palette.textMuted }]}>[m
+             Trigger the global error screen to verify it renders correctly.[m
+           </Text>[m
+[36m@@ -355,7 +371,7 @@[m [mexport default function SettingsScreen() {[m
+             accessibilityLabel="Trigger global error screen">[m
+             <Text style={styles.devButtonText}>Test error screen</Text>[m
+           </Pressable>[m
+[31m-        </ThemedView>[m
+[32m+[m[32m        </AccordionSection>[m
+       ) : null}[m
+       </ScrollView>[m
+     </KeyboardAvoidingView>[m
+[1mdiff --git a/app/(tabs)/track.tsx b/app/(tabs)/track.tsx[m
+[1mindex 7d9033a..44b2214 100644[m
+[1m--- a/app/(tabs)/track.tsx[m
+[1m+++ b/app/(tabs)/track.tsx[m
+[36m@@ -89,7 +89,6 @@[m [mimport { getBus, listBuses, listBusesForParent, listBusesForSchoolStaff, updateB[m
+ import { getRoute } from '@/services/firestore/routes';[m
+ import { LiveLocation, subscribeToLiveLocation, updateLiveLocation } from '@/services/realtime/locations';[m
+ import { realtimeDb } from '@/services/firebase';[m
+[31m-import { searchOpenMapPlaces } from '@/services/maps/openMapGeocoding';[m
+ [m
+ type Coordinate = { latitude: number; longitude: number };[m
+ [m
+[36m@@ -242,11 +241,18 @@[m [mexport default function TrackScreen() {[m
+   const [trailCoords, setTrailCoords] = useState<Coordinate[]>([]);[m
+   const [routePolyline, setRoutePolyline] = useState<Coordinate[]>([]);[m
+   const [routeStops, setRouteStops] = useState<RouteStop[]>([]);[m
+[31m-  const [routeDurationSeconds, setRouteDurationSeconds] = useState<number | null>(null);[m
+[31m-  const [startQuery, setStartQuery] = useState('Carlton Gate Estate, Chevron Drive, Lekki');[m
+[31m-  const [endQuery, setEndQuery] = useState('Ikorodu Central, Lagos');[m
+[32m+[m[32m  const [plannedRoutePolyline, setPlannedRoutePolyline] = useState<Coordinate[]>([]);[m
+[32m+[m[32m  const [plannedRouteDurationSeconds, setPlannedRouteDurationSeconds] = useState<number | null>(null);[m
+[32m+[m[32m  const [plannedRouteDistanceMeters, setPlannedRouteDistanceMeters] = useState<number | null>(null);[m
+[32m+[m[32m  const [startQuery, setStartQuery] = useState('');[m
+[32m+[m[32m  const [endQuery, setEndQuery] = useState('');[m
+   const [startCoord, setStartCoord] = useState<Coordinate | null>(null);[m
+   const [endCoord, setEndCoord] = useState<Coordinate | null>(null);[m
+[32m+[m[32m  const [routePickerVisible, setRoutePickerVisible] = useState(false);[m
+[32m+[m[32m  const [routePickerField, setRoutePickerField] = useState<'start' | 'destination' | null>(null);[m
+[32m+[m[32m  const [routePickerQuery, setRoutePickerQuery] = useState('');[m
+[32m+[m[32m  const [isLocatingRoutePoint, setIsLocatingRoutePoint] = useState(false);[m
+[32m+[m[32m  const [isPickingRoutePoint, setIsPickingRoutePoint] = useState(false);[m
+   const [isRouting, setIsRouting] = useState(false);[m
+   const [isGeocoding, setIsGeocoding] = useState(false);[m
+   const [isRoutePlannerExpanded, setIsRoutePlannerExpanded] = useState(false);[m
+[36m@@ -255,6 +261,7 @@[m [mexport default function TrackScreen() {[m
+   const [currentIndex, setCurrentIndex] = useState(0);[m
+   const [zoomDelta, setZoomDelta] = useState({ latitudeDelta: 0.03, longitudeDelta: 0.03 });[m
+   const [isMapFullscreen, setIsMapFullscreen] = useState(false);[m
+[32m+[m[32m  const [showFullscreenStatus, setShowFullscreenStatus] = useState(true);[m
+   const [isRefreshing, setIsRefreshing] = useState(false);[m
+   const [currentSpeed, setCurrentSpeed] = useState<number | null>(null);[m
+   const [clockNow, setClockNow] = useState(Date.now());[m
+[36m@@ -267,6 +274,7 @@[m [mexport default function TrackScreen() {[m
+   // Realtime Database rules scope this node to auth.uid; never fall back to a bus or guest ID.[m
+   const safetyTripId = firebaseUser?.uid ?? '';[m
+   const mapRef = useRef<MapViewInstance | null>(null);[m
+[32m+[m[32m  const scrollViewRef = useRef<any>(null);[m
+   const simulationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);[m
+   const simulationStep = useRef(0);[m
+   const stopScheduleRef = useRef<{ index: number; stop: RouteStop; dwellSeconds: number }[]>([]);[m
+[36m@@ -307,6 +315,11 @@[m [mexport default function TrackScreen() {[m
+ [m
+   const lastUpdatedAt = liveLocation?.updatedAt ?? null;[m
+   const isStale = lastUpdatedAt ? clockNow - lastUpdatedAt > 2 * 60 * 1000 : false;[m
+[32m+[m[32m  const busStatus = liveLocation ? (isStale ? 'GPS signal lost' : 'Bus live') : 'Waiting for GPS';[m
+[32m+[m[32m  const busStatusColor = liveLocation ? (isStale ? '#d97706' : '#16a34a') : '#64748b';[m
+[32m+[m[32m  const routeSummary = route.id === 'planned-route'[m
+[32m+[m[32m      ? 'Route not assigned'[m
+[32m+[m[32m      : routePoints.length ? `${routePoints.length} stops` : 'No stops assigned';[m
+ [m
+   useEffect(() => {[m
+     const timer = setInterval(() => setClockNow(Date.now()), 15_000);[m
+[36m@@ -314,7 +327,7 @@[m [mexport default function TrackScreen() {[m
+   }, []);[m
+   const etaSeconds = useMemo(() => {[m
+     if (!simulationPath.length) return null;[m
+[31m-    const baseDuration = routeDurationSeconds ?? Math.max(1, simulationPath.length * 2.5);[m
+[32m+[m[32m    const baseDuration = Math.max(1, simulationPath.length * 2.5);[m
+     const travelDuration = baseDuration * SIMULATION_SPEED_MULTIPLIER;[m
+     const progressRatio = simulationPath.length > 1 ? currentIndex / (simulationPath.length - 1) : 1;[m
+     const remainingTravelSeconds = Math.max(0, travelDuration * (1 - progressRatio));[m
+[36m@@ -331,7 +344,7 @@[m [mexport default function TrackScreen() {[m
+       remainingDwell += stop.dwellSeconds;[m
+     });[m
+     return Math.ceil(remainingTravelSeconds) + remainingDwell;[m
+[31m-  }, [simulationPath, currentIndex, pauseUntil, routeDurationSeconds]);[m
+[32m+[m[32m  }, [simulationPath, currentIndex, pauseUntil]);[m
+ [m
+   useEffect(() => {[m
+     if (followBus && mapRef.current && currentLocation) {[m
+[36m@@ -356,6 +369,15 @@[m [mexport default function TrackScreen() {[m
+     }[m
+   }, [routePolyline]);[m
+ [m
+[32m+[m[32m  useEffect(() => {[m
+[32m+[m[32m    if (plannedRoutePolyline.length > 1 && mapRef.current) {[m
+[32m+[m[32m      mapRef.current.fitToCoordinates(plannedRoutePolyline, {[m
+[32m+[m[32m        edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },[m
+[32m+[m[32m        animated: true,[m
+[32m+[m[32m      });[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }, [plannedRoutePolyline]);[m
+[32m+[m
+   useEffect(() => {[m
+     let isMounted = true;[m
+     const loadBuses = async () => {[m
+[36m@@ -510,40 +532,10 @@[m [mexport default function TrackScreen() {[m
+     pauseUntilRef.current = null;[m
+   };[m
+ [m
+[31m-  const geocodeAddress = async (query: string): Promise<Coordinate> => {[m
+[31m-    const trimmed = query.trim();[m
+[31m-    const match = trimmed.match([m
+[31m-      /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i[m
+[31m-    );[m
+[31m-    if (match) {[m
+[31m-      return { latitude: Number(match[1]), longitude: Number(match[2]) };[m
+[31m-    }[m
+[31m-    const results = await searchOpenMapPlaces(trimmed, 1);[m
+[31m-    if (!results.length) throw new Error('No results');[m
+[31m-    return { latitude: results[0].latitude, longitude: results[0].longitude };[m
+[31m-  };[m
+[31m-[m
+[31m-  const fallbackLookup = (query: string): Coordinate | null => {[m
+[31m-    const lower = query.toLowerCase();[m
+[31m-    if (lower.includes('carlton gate')) {[m
+[31m-      return { latitude: 6.4428, longitude: 3.5284 };[m
+[31m-    }[m
+[31m-    if (lower.includes('ikorodu')) {[m
+[31m-      return { latitude: 6.6194, longitude: 3.5105 };[m
+[31m-    }[m
+[31m-    if (lower.includes('banana island')) {[m
+[31m-      return { latitude: 6.4654, longitude: 3.4441 };[m
+[31m-    }[m
+[31m-    if (lower.includes('akute')) {[m
+[31m-      return { latitude: 6.6891, longitude: 3.3718 };[m
+[31m-    }[m
+[31m-    return null;[m
+[31m-  };[m
+[31m-[m
+   const fetchRoutePolyline = async ([m
+     start: Coordinate,[m
+     end: Coordinate[m
+[31m-  ): Promise<{ polyline: Coordinate[]; durationSeconds: number | null }> => {[m
+[32m+[m[32m  ): Promise<{ polyline: Coordinate[]; durationSeconds: number | null; distanceMeters: number | null }> => {[m
+     console.log('Route request', { start, end });[m
+     const url = `https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?overview=full&geometries=geojson`;[m
+     const response = await fetch(url);[m
+[36m@@ -560,6 +552,9 @@[m [mexport default function TrackScreen() {[m
+     const durationSeconds = typeof data?.routes?.[0]?.duration === 'number'[m
+       ? data.routes[0].duration[m
+       : null;[m
+[32m+[m[32m    const distanceMeters = typeof data?.routes?.[0]?.distance === 'number'[m
+[32m+[m[32m      ? data.routes[0].distance[m
+[32m+[m[32m      : null;[m
+     console.log('Route points', coords.length);[m
+     if (!coords.length) {[m
+       throw new Error('Route not found');[m
+[36m@@ -571,73 +566,26 @@[m [mexport default function TrackScreen() {[m
+     const polyline = coords[m
+       .filter((_, index) => index % step === 0)[m
+       .map(([lon, lat]) => ({ latitude: lat, longitude: lon }));[m
+[31m-    return { polyline, durationSeconds };[m
+[32m+[m[32m    return { polyline, durationSeconds, distanceMeters };[m
+   };[m
+ [m
+[31m-  const buildStopSchedule = (polyline: Coordinate[]) => {[m
+[31m-    if (polyline.length < 2) {[m
+[31m-      stopScheduleRef.current = [];[m
+[31m-      return [];[m
+[31m-    }[m
+[31m-    const stopCount = Math.min(10, Math.max(5, Math.floor(polyline.length / 12)));[m
+[31m-    const interval = Math.floor(polyline.length / (stopCount + 1));[m
+[31m-    const stops: RouteStop[] = [];[m
+[31m-    const schedule: { index: number; stop: RouteStop; dwellSeconds: number }[] = [];[m
+[31m-    for (let i = 1; i <= stopCount; i += 1) {[m
+[31m-      const index = Math.min(polyline.length - 1, i * interval);[m
+[31m-      const coord = polyline[index];[m
+[31m-      const dwellSeconds = 60 + ((index * 37) % 241);[m
+[31m-      const stop: RouteStop = {[m
+[31m-        id: `stop-${i}`,[m
+[31m-        name: `Stop ${i}`,[m
+[31m-        latitude: coord.latitude,[m
+[31m-        longitude: coord.longitude,[m
+[31m-        order: i,[m
+[31m-      };[m
+[31m-      stops.push(stop);[m
+[31m-      schedule.push({ index, stop, dwellSeconds });[m
+[31m-    }[m
+[31m-    stopScheduleRef.current = schedule;[m
+[31m-    return stops;[m
+[31m-  };[m
+[31m-[m
+[31m-  const handleBuildTypedRoute = async () => {[m
+[31m-    if (!startQuery.trim() || !endQuery.trim()) {[m
+[31m-      Alert.alert('Missing locations', 'Enter both start and destination addresses.');[m
+[32m+[m[32m  const handlePlanRoute = async () => {[m
+[32m+[m[32m    if (!startCoord || !endCoord) {[m
+[32m+[m[32m      Alert.alert('Choose both locations', 'Select a starting point and destination, or use My Current Location.');[m
+       return;[m
+     }[m
+     setIsGeocoding(true);[m
+     setIsRouting(true);[m
+     try {[m
+[31m-      const [start, end] = await Promise.all([[m
+[31m-        geocodeAddress(startQuery.trim()).catch(() => {[m
+[31m-          const fallback = fallbackLookup(startQuery);[m
+[31m-          if (!fallback) throw new Error('Start not found');[m
+[31m-          return fallback;[m
+[31m-        }),[m
+[31m-        geocodeAddress(endQuery.trim()).catch(() => {[m
+[31m-          const fallback = fallbackLookup(endQuery);[m
+[31m-          if (!fallback) throw new Error('End not found');[m
+[31m-          return fallback;[m
+[31m-        }),[m
+[31m-      ]);[m
+[31m-      setStartCoord(start);[m
+[31m-      setEndCoord(end);[m
+[31m-      const { polyline, durationSeconds } = await fetchRoutePolyline(start, end);[m
+[31m-      const stops = buildStopSchedule(polyline);[m
+[31m-      setRoute({[m
+[31m-        id: 'typed-route',[m
+[31m-        name: `${startQuery.trim()} to ${endQuery.trim()}`,[m
+[31m-        stops,[m
+[32m+[m[32m      const { polyline, durationSeconds, distanceMeters } = await fetchRoutePolyline(startCoord, endCoord);[m
+[32m+[m[32m      setPlannedRoutePolyline(polyline);[m
+[32m+[m[32m      setPlannedRouteDurationSeconds(durationSeconds);[m
+[32m+[m[32m      setPlannedRouteDistanceMeters(distanceMeters);[m
+[32m+[m[32m      setFollowBus(false);[m
+[32m+[m[32m      mapRef.current?.fitToCoordinates(polyline, {[m
+[32m+[m[32m        edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },[m
+[32m+[m[32m        animated: true,[m
+       });[m
+[31m-      setRouteStops(stops);[m
+[31m-      setRoutePolyline(polyline);[m
+[31m-      setRouteDurationSeconds(durationSeconds);[m
+[31m-      setTrailCoords([]);[m
+[31m-      setCurrentStop(null);[m
+[31m-      setPauseUntil(null);[m
+[31m-      pauseUntilRef.current = null;[m
+[31m-      visitedStopsRef.current = new Set();[m
+     } catch (error) {[m
+       console.warn('Route lookup failed', error);[m
+       Alert.alert('Route failed', 'Unable to build a route for those locations.');[m
+[36m@@ -647,23 +595,16 @@[m [mexport default function TrackScreen() {[m
+     }[m
+   };[m
+ [m
+[31m-  const handleDestinationSelect = async (place: PlaceResult) => {[m
+[32m+[m[32m  const handleDestinationSelect = (place: PlaceResult) => {[m
+     const destination = { latitude: place.latitude, longitude: place.longitude };[m
+     setDestinationSearch(place.address);[m
+     setEndQuery(place.address);[m
+     setEndCoord(destination);[m
+[32m+[m[32m    setPlannedRoutePolyline([]);[m
+[32m+[m[32m    setPlannedRouteDurationSeconds(null);[m
+[32m+[m[32m    setPlannedRouteDistanceMeters(null);[m
+     setFollowBus(false);[m
+[31m-    try {[m
+[31m-      const { polyline, durationSeconds } = await fetchRoutePolyline(currentLocation, destination);[m
+[31m-      setRoutePolyline(polyline);[m
+[31m-      setRouteDurationSeconds(durationSeconds);[m
+[31m-      if (mapRef.current) mapRef.current.fitToCoordinates([currentLocation, destination], {[m
+[31m-        edgePadding: { top: 100, right: 60, bottom: 130, left: 60 }, animated: true,[m
+[31m-      });[m
+[31m-    } catch (error) {[m
+[31m-      console.warn('Could not calculate destination route', error);[m
+[31m-      setRoutePolyline([currentLocation, destination]);[m
+[31m-    }[m
+[32m+[m[32m    mapRef.current?.animateToRegion({ ...destination, ...zoomDelta }, 350);[m
+   };[m
+ [m
+   const publishSafetyPosition = async (position: Location.LocationObject) => {[m
+[36m@@ -732,24 +673,96 @@[m [mexport default function TrackScreen() {[m
+     } },[m
+   ]);[m
+ [m
+[31m-  const handleResetToFallback = () => {[m
+[31m-    setRoute(ROUTE_PLACEHOLDER);[m
+[31m-    setRouteStops([]);[m
+[31m-    setRoutePolyline([]);[m
+[31m-    setRouteDurationSeconds(null);[m
+[31m-    stopScheduleRef.current = [];[m
+[31m-    setTrailCoords([]);[m
+[32m+[m[32m  const handleClearRoutePlan = () => {[m
+[32m+[m[32m    setPlannedRoutePolyline([]);[m
+[32m+[m[32m    setPlannedRouteDurationSeconds(null);[m
+[32m+[m[32m    setPlannedRouteDistanceMeters(null);[m
+[32m+[m[32m    setStartQuery('');[m
+[32m+[m[32m    setEndQuery('');[m
+     setStartCoord(null);[m
+     setEndCoord(null);[m
+[31m-    setCurrentStop(null);[m
+[31m-    setPauseUntil(null);[m
+[31m-    pauseUntilRef.current = null;[m
+[32m+[m[32m    setDestinationSearch('');[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  const openRouteLocationPicker = (field: 'start' | 'destination') => {[m
+[32m+[m[32m    setRoutePickerField(field);[m
+[32m+[m[32m    setRoutePickerQuery('');[m
+[32m+[m[32m    setRoutePickerVisible(true);[m
+   };[m
+ [m
+[31m-  const nextStopInfo = useMemo(() => {[m
+[31m-    const upcoming = stopScheduleRef.current.find((stop) => stop.index >= currentIndex);[m
+[31m-    return upcoming?.stop ?? null;[m
+[31m-  }, [currentIndex]);[m
+[32m+[m[32m  const selectRouteLocation = (field: 'start' | 'destination', label: string, coordinate: Coordinate) => {[m
+[32m+[m[32m    if (field === 'start') {[m
+[32m+[m[32m      setStartQuery(label);[m
+[32m+[m[32m      setStartCoord(coordinate);[m
+[32m+[m[32m    } else {[m
+[32m+[m[32m      setEndQuery(label);[m
+[32m+[m[32m      setEndCoord(coordinate);[m
+[32m+[m[32m    }[m
+[32m+[m[32m    setPlannedRoutePolyline([]);[m
+[32m+[m[32m    setPlannedRouteDurationSeconds(null);[m
+[32m+[m[32m    setPlannedRouteDistanceMeters(null);[m
+[32m+[m[32m    setRoutePickerVisible(false);[m
+[32m+[m[32m    setRoutePickerField(null);[m
+[32m+[m[32m    setIsPickingRoutePoint(false);[m
+[32m+[m[32m    setFollowBus(false);[m
+[32m+[m[32m    mapRef.current?.animateToRegion({ ...coordinate, ...zoomDelta }, 350);[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  const useDeviceLocationForRoute = async () => {[m
+[32m+[m[32m    if (!routePickerField) return;[m
+[32m+[m[32m    setIsLocatingRoutePoint(true);[m
+[32m+[m[32m    try {[m
+[32m+[m[32m      const permission = await Location.requestForegroundPermissionsAsync();[m
+[32m+[m[32m      if (!permission.granted) {[m
+[32m+[m[32m        Alert.alert('Location permission needed', 'Allow location access to use your current location. You can still search for an address or choose a point on the map.');[m
+[32m+[m[32m        return;[m
+[32m+[m[32m      }[m
+[32m+[m[32m      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });[m
+[32m+[m[32m      selectRouteLocation(routePickerField, 'My Current Location', {[m
+[32m+[m[32m        latitude: position.coords.latitude,[m
+[32m+[m[32m        longitude: position.coords.longitude,[m
+[32m+[m[32m      });[m
+[32m+[m[32m    } catch (error) {[m
+[32m+[m[32m      Alert.alert('Location unavailable', error instanceof Error ? error.message : 'Could not get your current location. Search for an address or choose a point on the map.');[m
+[32m+[m[32m    } finally {[m
+[32m+[m[32m      setIsLocatingRoutePoint(false);[m
+[32m+[m[32m    }[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  const handleRouteMapPress = (coordinate: Coordinate) => {[m
+[32m+[m[32m    if (!isPickingRoutePoint || !routePickerField) return;[m
+[32m+[m[32m    const label = `Pinned location (${coordinate.latitude.toFixed(4)}, ${coordinate.longitude.toFixed(4)})`;[m
+[32m+[m[32m    selectRouteLocation(routePickerField, label, coordinate);[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  const selectRouteSearchResult = (place: PlaceResult) => {[m
+[32m+[m[32m    if (!routePickerField) return;[m
+[32m+[m[32m    if (!Number.isFinite(place.latitude) || !Number.isFinite(place.longitude)) {[m
+[32m+[m[32m      Alert.alert('Location unavailable', 'We could not get coordinates for that result. Try another search or choose a point on the map.');[m
+[32m+[m[32m      return;[m
+[32m+[m[32m    }[m
+[32m+[m[32m    selectRouteLocation(routePickerField, place.address || place.title, {[m
+[32m+[m[32m      latitude: place.latitude,[m
+[32m+[m[32m      longitude: place.longitude,[m
+[32m+[m[32m    });[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  const chooseRoutePointOnMap = () => {[m
+[32m+[m[32m    if (!routePickerField) return;[m
+[32m+[m[32m    setRoutePickerVisible(false);[m
+[32m+[m[32m    setIsPickingRoutePoint(true);[m
+[32m+[m[32m    requestAnimationFrame(() => scrollViewRef.current?.scrollTo({ y: 0, animated: true }));[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  const swapRouteLocations = () => {[m
+[32m+[m[32m    setStartQuery(endQuery);[m
+[32m+[m[32m    setEndQuery(startQuery);[m
+[32m+[m[32m    setStartCoord(endCoord);[m
+[32m+[m[32m    setEndCoord(startCoord);[m
+[32m+[m[32m    setPlannedRoutePolyline([]);[m
+[32m+[m[32m    setPlannedRouteDurationSeconds(null);[m
+[32m+[m[32m    setPlannedRouteDistanceMeters(null);[m
+[32m+[m[32m  };[m
+ [m
+   const handleSaveDriverName = async () => {[m
+     if (!selectedBusId) {[m
+[36m@@ -825,21 +838,6 @@[m [mexport default function TrackScreen() {[m
+   }[m
+ [m
+   const requiresAssignment = role === 'driver' || role === 'attendant';[m
+[31m-  if (requiresAssignment && !buses.length) {[m
+[31m-    return ([m
+[31m-      <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>[m
+[31m-        <ScrollView style={[styles.screen, { backgroundColor: palette.screenBg }]} contentContainerStyle={{ paddingBottom: 32 }}>[m
+[31m-          <View style={[styles.infoCard, { backgroundColor: palette.cardBg }]}>[m
+[31m-            <Text style={[styles.infoTitle, { color: palette.textStrong }]}>No bus assigned</Text>[m
+[31m-            <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-              Ask an admin to assign a bus/route to your profile. Tracking is hidden until then.[m
+[31m-            </Text>[m
+[31m-          </View>[m
+[31m-        </ScrollView>[m
+[31m-      </SafeAreaView>[m
+[31m-    );[m
+[31m-  }[m
+[31m-[m
+   const renderMapView = (style: StyleProp<ViewStyle>) => {[m
+     if (!USE_GOOGLE_MAPS && FreeMap) {[m
+       const points = [[m
+[36m@@ -867,12 +865,15 @@[m [mexport default function TrackScreen() {[m
+           points={points}[m
+           lines={[[m
+             { id: 'route', coordinates: routePolyline, color: '#93c5fd', width: 5 },[m
+[32m+[m[32m            { id: 'planned-route', coordinates: plannedRoutePolyline, color: '#f97316', width: 5 },[m
+             { id: 'live-trail', coordinates: trailCoords, color: '#2563eb', width: 6 },[m
+           ]}[m
+           onPanDrag={() => setFollowBus(false)}[m
+[32m+[m[32m          onPress={handleRouteMapPress}[m
+           onMapReady={() => {[m
+[31m-            if (routePolyline.length > 1) {[m
+[31m-              mapRef.current?.fitToCoordinates(routePolyline, {[m
+[32m+[m[32m            const focusPath = plannedRoutePolyline.length > 1 ? plannedRoutePolyline : routePolyline;[m
+[32m+[m[32m            if (focusPath.length > 1) {[m
+[32m+[m[32m              mapRef.current?.fitToCoordinates(focusPath, {[m
+                 edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },[m
+                 animated: false,[m
+               });[m
+[36m@@ -900,9 +901,11 @@[m [mexport default function TrackScreen() {[m
+       <MapView[m
+         ref={mapRef}[m
+         style={style}[m
+[32m+[m[32m        onPress={(event: any) => handleRouteMapPress(event.nativeEvent.coordinate)}[m
+         onMapReady={() => {[m
+[31m-          if (routePolyline.length > 1) {[m
+[31m-            mapRef.current?.fitToCoordinates(routePolyline, {[m
+[32m+[m[32m          const focusPath = plannedRoutePolyline.length > 1 ? plannedRoutePolyline : routePolyline;[m
+[32m+[m[32m          if (focusPath.length > 1) {[m
+[32m+[m[32m            mapRef.current?.fitToCoordinates(focusPath, {[m
+               edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },[m
+               animated: false,[m
+             });[m
+[36m@@ -930,23 +933,12 @@[m [mexport default function TrackScreen() {[m
+         {routePolyline.length > 1 ? ([m
+           <Polyline coordinates={routePolyline} strokeWidth={5} strokeColor="#93c5fd" />[m
+         ) : null}[m
+[32m+[m[32m        {plannedRoutePolyline.length > 1 ? ([m
+[32m+[m[32m          <Polyline coordinates={plannedRoutePolyline} strokeWidth={5} strokeColor="#f97316" lineDashPattern={[12, 6]} />[m
+[32m+[m[32m        ) : null}[m
+         {trailCoords.length > 1 ? ([m
+           <Polyline coordinates={trailCoords} strokeWidth={6} strokeColor="#2563eb" />[m
+         ) : null}[m
+[31m-        {endCoord ? ([m
+[31m-          <Marker[m
+[31m-            coordinate={endCoord}[m
+[31m-            title="Selected destination"[m
+[31m-            pinColor="#ef4444"[m
+[31m-          />[m
+[31m-        ) : null}[m
+[31m-        {startCoord ? ([m
+[31m-          <Marker[m
+[31m-            coordinate={startCoord}[m
+[31m-            title="Selected start"[m
+[31m-            pinColor="#22c55e"[m
+[31m-          />[m
+[31m-        ) : null}[m
+         {routePoints.map((stop) => ([m
+           <Marker[m
+             key={stop.id}[m
+[36m@@ -1048,26 +1040,25 @@[m [mexport default function TrackScreen() {[m
+         onRequestClose={() => setIsMapFullscreen(false)}>[m
+         <SafeAreaView style={styles.fullscreenContainer}>[m
+           {renderMapView(styles.fullscreenMap)}[m
+[31m-          <View style={[styles.routeLabels, styles.fullscreenLabels, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m          {isPickingRoutePoint ? ([m
+[32m+[m[32m            <View style={[styles.mapPickerPrompt, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m              <Text style={[styles.mapPickerPromptText, { color: palette.textStrong }]}>Tap the map to choose a {routePickerField === 'start' ? 'starting point' : 'destination'}.</Text>[m
+[32m+[m[32m              <Pressable onPress={() => setIsPickingRoutePoint(false)} accessibilityRole="button"><Text style={[styles.mapPickerCancel, { color: theme.tint }]}>Cancel</Text></Pressable>[m
+[32m+[m[32m            </View>[m
+[32m+[m[32m          ) : <View style={[styles.routeLabels, styles.fullscreenLabels, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+             <View style={styles.routeLabelRow}>[m
+               <View style={[styles.routeDot, { backgroundColor: '#22c55e' }]} />[m
+               <Text style={[styles.routeLabelText, { color: palette.textMuted }]}>[m
+[31m-                Start: {startCoord ? startQuery.trim() || 'Selected' : 'Default'}[m
+[32m+[m[32m                Start: {startCoord ? startQuery.trim() || 'Selected' : 'Not selected'}[m
+               </Text>[m
+             </View>[m
+             <View style={styles.routeLabelRow}>[m
+               <View style={[styles.routeDot, { backgroundColor: '#ef4444' }]} />[m
+               <Text style={[styles.routeLabelText, { color: palette.textMuted }]}>[m
+[31m-                End: {endCoord ? endQuery.trim() || 'Selected' : 'Default'}[m
+[31m-              </Text>[m
+[31m-            </View>[m
+[31m-            <View style={styles.routeLabelRow}>[m
+[31m-              <View style={[styles.routeDot, { backgroundColor: '#3b82f6' }]} />[m
+[31m-              <Text style={[styles.routeLabelText, { color: palette.textMuted }]}>[m
+[31m-                Next: {nextStopInfo?.name ?? '—'}[m
+[32m+[m[32m                End: {endCoord ? endQuery.trim() || 'Selected' : 'Not selected'}[m
+               </Text>[m
+             </View>[m
+[31m-          </View>[m
+[32m+[m[32m          </View>}[m
+           <View style={[styles.mapLegend, styles.fullscreenLegend, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+             <View style={styles.legendRow}>[m
+               <View style={[styles.legendDot, { backgroundColor: '#93c5fd' }]} />[m
+[36m@@ -1081,25 +1072,132 @@[m [mexport default function TrackScreen() {[m
+               <View style={[styles.legendDot, { backgroundColor: '#1d4ed8' }]} />[m
+               <Text style={[styles.legendText, { color: palette.textMuted }]}>Bus</Text>[m
+             </View>[m
+[32m+[m[32m            {plannedRoutePolyline.length > 1 ? <View style={styles.legendRow}>[m
+[32m+[m[32m              <View style={[styles.legendDot, { backgroundColor: '#f97316' }]} />[m
+[32m+[m[32m              <Text style={[styles.legendText, { color: palette.textMuted }]}>Planned route</Text>[m
+[32m+[m[32m            </View> : null}[m
+           </View>[m
+[32m+[m[32m          {!isPickingRoutePoint && showFullscreenStatus ? ([m
+[32m+[m[32m            <View style={[styles.fullscreenStatus, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m              <View style={styles.fullscreenStatusTop}>[m
+[32m+[m[32m                <View style={[styles.statusDot, { backgroundColor: busStatusColor }]} />[m
+[32m+[m[32m                <Text style={[styles.fullscreenStatusTitle, { color: palette.textStrong }]}>{busStatus}</Text>[m
+[32m+[m[32m                <Pressable onPress={() => setShowFullscreenStatus(false)} accessibilityRole="button" accessibilityLabel="Hide bus status">[m
+[32m+[m[32m                  <MaterialIcons name="close" size={20} color={palette.textMuted} />[m
+[32m+[m[32m                </Pressable>[m
+[32m+[m[32m              </View>[m
+[32m+[m[32m              <Text style={[styles.fullscreenStatusDetails, { color: palette.textMuted }]} numberOfLines={1}>[m
+[32m+[m[32m                {selectedBus?.driverName ? `Driver: ${selectedBus.driverName}  ·  ` : ''}[m
+[32m+[m[32m                {liveLocation?.speed != null ? `${Math.round(liveLocation.speed)} km/h  ·  ` : ''}[m
+[32m+[m[32m                {lastUpdatedAt ? `Updated ${formatAge(lastUpdatedAt)}` : 'Awaiting first location'}[m
+[32m+[m[32m              </Text>[m
+[32m+[m[32m            </View>[m
+[32m+[m[32m          ) : !isPickingRoutePoint ? ([m
+[32m+[m[32m            <Pressable style={[styles.showFullscreenStatus, { backgroundColor: palette.cardBg }]} onPress={() => setShowFullscreenStatus(true)} accessibilityRole="button" accessibilityLabel="Show bus status">[m
+[32m+[m[32m              <MaterialIcons name="directions-bus" size={20} color={theme.tint} />[m
+[32m+[m[32m            </Pressable>[m
+[32m+[m[32m          ) : null}[m
+           {renderMapControls(true)}[m
+         </SafeAreaView>[m
+       </Modal>[m
+[32m+[m[32m      <Modal[m
+[32m+[m[32m        visible={routePickerVisible}[m
+[32m+[m[32m        transparent[m
+[32m+[m[32m        animationType="slide"[m
+[32m+[m[32m        statusBarTranslucent[m
+[32m+[m[32m        onRequestClose={() => {[m
+[32m+[m[32m          setRoutePickerVisible(false);[m
+[32m+[m[32m          setRoutePickerField(null);[m
+[32m+[m[32m        }}>[m
+[32m+[m[32m        <View style={styles.routePickerModal}>[m
+[32m+[m[32m          <Pressable[m
+[32m+[m[32m            style={StyleSheet.absoluteFill}[m
+[32m+[m[32m            onPress={() => {[m
+[32m+[m[32m              setRoutePickerVisible(false);[m
+[32m+[m[32m              setRoutePickerField(null);[m
+[32m+[m[32m            }}[m
+[32m+[m[32m            accessibilityRole="button"[m
+[32m+[m[32m            accessibilityLabel="Close location picker" />[m
+[32m+[m[32m          <KeyboardAvoidingView style={styles.routePickerKeyboard} behavior={Platform.select({ ios: 'padding', android: undefined })}>[m
+[32m+[m[32m            <View style={[styles.routePickerSheet, { backgroundColor: palette.cardBg }]}>[m
+[32m+[m[32m              <View style={styles.routePickerHandle} />[m
+[32m+[m[32m              <View style={styles.routePickerHeader}>[m
+[32m+[m[32m                <View style={{ flex: 1, gap: 4 }}>[m
+[32m+[m[32m                  <Text style={[styles.routePickerTitle, { color: palette.textStrong }]}>[m
+[32m+[m[32m                    Choose {routePickerField === 'start' ? 'Starting Point' : 'Destination'}[m
+[32m+[m[32m                  </Text>[m
+[32m+[m[32m                  <Text style={[styles.routePickerSubtitle, { color: palette.textMuted }]}>Search a place or use your location</Text>[m
+[32m+[m[32m                </View>[m
+[32m+[m[32m                <Pressable[m
+[32m+[m[32m                  onPress={() => {[m
+[32m+[m[32m                    setRoutePickerVisible(false);[m
+[32m+[m[32m                    setRoutePickerField(null);[m
+[32m+[m[32m                  }}[m
+[32m+[m[32m                  style={styles.routePickerClose}[m
+[32m+[m[32m                  accessibilityRole="button"[m
+[32m+[m[32m                  accessibilityLabel="Close location picker">[m
+[32m+[m[32m                  <MaterialIcons name="close" size={22} color={palette.textMuted} />[m
+[32m+[m[32m                </Pressable>[m
+[32m+[m[32m              </View>[m
+[32m+[m[32m              <LocationAutocomplete[m
+[32m+[m[32m                label="Search places or addresses"[m
+[32m+[m[32m                placeholder="School, landmark, or address"[m
+[32m+[m[32m                value={routePickerQuery}[m
+[32m+[m[32m                onChangeText={setRoutePickerQuery}[m
+[32m+[m[32m                onSelect={selectRouteSearchResult}[m
+[32m+[m[32m              />[m
+[32m+[m[32m              <Pressable[m
+[32m+[m[32m                style={[styles.locationChoice, { borderColor: palette.cardBorder }]}[m
+[32m+[m[32m                onPress={() => void useDeviceLocationForRoute()}[m
+[32m+[m[32m                disabled={isLocatingRoutePoint}[m
+[32m+[m[32m                accessibilityRole="button"[m
+[32m+[m[32m                accessibilityLabel="Use my current location">[m
+[32m+[m[32m                <View style={[styles.locationChoiceIcon, { backgroundColor: theme.tint }]}>[m
+[32m+[m[32m                  {isLocatingRoutePoint ? <ActivityIndicator color="#fff" size="small" /> : <MaterialIcons name="my-location" size={19} color="#fff" />}[m
+[32m+[m[32m                </View>[m
+[32m+[m[32m                <View style={styles.locationChoiceText}>[m
+[32m+[m[32m                  <Text style={[styles.locationChoiceTitle, { color: palette.textStrong }]}>My Current Location</Text>[m
+[32m+[m[32m                  <Text style={[styles.locationChoiceSubtitle, { color: palette.textMuted }]}>Device location requested only when selected</Text>[m
+[32m+[m[32m                </View>[m
+[32m+[m[32m                <MaterialIcons name="chevron-right" size={22} color={palette.textMuted} />[m
+[32m+[m[32m              </Pressable>[m
+[32m+[m[32m              <Pressable[m
+[32m+[m[32m                style={[styles.locationChoice, { borderColor: palette.cardBorder }]}[m
+[32m+[m[32m                onPress={chooseRoutePointOnMap}[m
+[32m+[m[32m                accessibilityRole="button"[m
+[32m+[m[32m                accessibilityLabel="Choose a location on the map">[m
+[32m+[m[32m                <View style={[styles.locationChoiceIcon, { backgroundColor: theme.surfaceMuted }]}>[m
+[32m+[m[32m                  <MaterialIcons name="add-location-alt" size={19} color={theme.tint} />[m
+[32m+[m[32m                </View>[m
+[32m+[m[32m                <View style={styles.locationChoiceText}>[m
+[32m+[m[32m                  <Text style={[styles.locationChoiceTitle, { color: palette.textStrong }]}>Choose on Map</Text>[m
+[32m+[m[32m                  <Text style={[styles.locationChoiceSubtitle, { color: palette.textMuted }]}>Tap the map to place a pin</Text>[m
+[32m+[m[32m                </View>[m
+[32m+[m[32m                <MaterialIcons name="chevron-right" size={22} color={palette.textMuted} />[m
+[32m+[m[32m              </Pressable>[m
+[32m+[m[32m              <Text style={[styles.routePickerFootnote, { color: palette.textMuted }]}>If location permission is denied, search for an address or select a point on the map instead.</Text>[m
+[32m+[m[32m            </View>[m
+[32m+[m[32m          </KeyboardAvoidingView>[m
+[32m+[m[32m        </View>[m
+[32m+[m[32m      </Modal>[m
+       <SettingsButton />[m
+       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.select({ ios: 'padding', android: undefined })}>[m
+         <ScrollView[m
+[32m+[m[32m          ref={scrollViewRef}[m
+           style={[styles.screen, { backgroundColor: palette.screenBg }]}[m
+           contentContainerStyle={{ paddingTop: 72, paddingBottom: 32 }}[m
+           keyboardShouldPersistTaps="handled">[m
+         <View style={[styles.banner, { backgroundColor: palette.bannerBg }]}>[m
+           <Text style={[styles.bannerText, { color: palette.bannerText }]}>[m
+[31m-            {liveLocation[m
+[32m+[m[32m            {requiresAssignment && !buses.length[m
+[32m+[m[32m              ? 'No bus assigned yet. You can still plan a personal route below.'[m
+[32m+[m[32m              : liveLocation[m
+               ? isStale ? 'Bus location is delayed. Check the last update below.' : 'Showing the latest bus location.'[m
+               : 'Waiting for the driver to share a bus location.'}[m
+           </Text>[m
+         </View>[m
+ [m
+[31m-      <View style={styles.selectorSection}>[m
+[32m+[m[32m      {buses.length ? <View style={styles.selectorSection}>[m
+         <Text style={[styles.sectionLabel, { color: palette.textStrong }]}>Select Bus:</Text>[m
+         <View style={styles.busButtonRow}>[m
+           {buses.map((bus) => {[m
+[36m@@ -1124,7 +1222,7 @@[m [mexport default function TrackScreen() {[m
+             );[m
+           })}[m
+         </View>[m
+[31m-      </View>[m
+[32m+[m[32m      </View> : null}[m
+ [m
+       <View style={{ zIndex: 12, marginBottom: 12 }}>[m
+         <LocationAutocomplete placeholder="Search destination or location" value={destinationSearch}[m
+[36m@@ -1138,26 +1236,25 @@[m [mexport default function TrackScreen() {[m
+         ) : ([m
+           renderMapView(styles.map)[m
+         )}[m
+[31m-        <View style={[styles.routeLabels, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m        {isPickingRoutePoint ? ([m
+[32m+[m[32m          <View style={[styles.mapPickerPrompt, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m            <Text style={[styles.mapPickerPromptText, { color: palette.textStrong }]}>Tap the map to choose a {routePickerField === 'start' ? 'starting point' : 'destination'}.</Text>[m
+[32m+[m[32m            <Pressable onPress={() => setIsPickingRoutePoint(false)} accessibilityRole="button"><Text style={[styles.mapPickerCancel, { color: theme.tint }]}>Cancel</Text></Pressable>[m
+[32m+[m[32m          </View>[m
+[32m+[m[32m        ) : <View style={[styles.routeLabels, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+           <View style={styles.routeLabelRow}>[m
+             <View style={[styles.routeDot, { backgroundColor: '#22c55e' }]} />[m
+             <Text style={[styles.routeLabelText, { color: palette.textMuted }]}>[m
+[31m-              Start: {startCoord ? startQuery.trim() || 'Selected' : 'Default'}[m
+[32m+[m[32m              Start: {startCoord ? startQuery.trim() || 'Selected' : 'Not selected'}[m
+             </Text>[m
+           </View>[m
+           <View style={styles.routeLabelRow}>[m
+             <View style={[styles.routeDot, { backgroundColor: '#ef4444' }]} />[m
+             <Text style={[styles.routeLabelText, { color: palette.textMuted }]}>[m
+[31m-              End: {endCoord ? endQuery.trim() || 'Selected' : 'Default'}[m
+[32m+[m[32m              End: {endCoord ? endQuery.trim() || 'Selected' : 'Not selected'}[m
+             </Text>[m
+           </View>[m
+[31m-          <View style={styles.routeLabelRow}>[m
+[31m-            <View style={[styles.routeDot, { backgroundColor: '#3b82f6' }]} />[m
+[31m-            <Text style={[styles.routeLabelText, { color: palette.textMuted }]}>[m
+[31m-              Next: {nextStopInfo?.name ?? '—'}[m
+[31m-            </Text>[m
+[31m-          </View>[m
+[31m-        </View>[m
+[32m+[m[32m        </View>}[m
+         <View style={[styles.mapLegend, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+           <View style={styles.legendRow}>[m
+             <View style={[styles.legendDot, { backgroundColor: '#93c5fd' }]} />[m
+[36m@@ -1171,28 +1268,33 @@[m [mexport default function TrackScreen() {[m
+             <View style={[styles.legendDot, { backgroundColor: '#1d4ed8' }]} />[m
+             <Text style={[styles.legendText, { color: palette.textMuted }]}>Bus</Text>[m
+           </View>[m
+[32m+[m[32m          {plannedRoutePolyline.length > 1 ? <View style={styles.legendRow}>[m
+[32m+[m[32m            <View style={[styles.legendDot, { backgroundColor: '#f97316' }]} />[m
+[32m+[m[32m            <Text style={[styles.legendText, { color: palette.textMuted }]}>Planned route</Text>[m
+[32m+[m[32m          </View> : null}[m
+         </View>[m
+         {isMapFullscreen ? null : renderMapControls(false)}[m
+       </View>[m
+ [m
+[31m-      <View style={[styles.infoCard, { backgroundColor: palette.cardBg }]}>[m
+[31m-        <Text style={[styles.infoTitle, { color: palette.textStrong }]}>[m
+[31m-          {selectedBus?.nickname ?? 'Austangel Bus'} - {route?.name ?? 'Route'}[m
+[31m-        </Text>[m
+[31m-        <View style={styles.infoRow}>[m
+[31m-          <Text style={styles.infoIcon}>📍</Text>[m
+[31m-          <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-            {liveLocation ? 'Live bus GPS received' : 'Waiting for bus GPS'}[m
+[31m-          </Text>[m
+[31m-        </View>[m
+[31m-        <View style={styles.infoRow}>[m
+[31m-          <Text style={styles.infoIcon}>⚡</Text>[m
+[31m-          <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-            Speed: {liveLocation?.speed == null ? '—' : `${Math.round(liveLocation.speed)} km/h`}[m
+[31m-          </Text>[m
+[32m+[m[32m      <View style={[styles.infoCard, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m        <View style={styles.trackingHeader}>[m
+[32m+[m[32m          <View style={{ flex: 1, gap: 5 }}>[m
+[32m+[m[32m            <Text style={[styles.infoTitle, { color: palette.textStrong }]}>Austangel Bus Tracking</Text>[m
+[32m+[m[32m            <View style={styles.statusBadge}>[m
+[32m+[m[32m              <View style={[styles.statusDot, { backgroundColor: busStatusColor }]} />[m
+[32m+[m[32m              <Text style={[styles.statusBadgeText, { color: busStatusColor }]}>{busStatus}</Text>[m
+[32m+[m[32m            </View>[m
+[32m+[m[32m          </View>[m
+[32m+[m[32m          {liveLocation?.speed != null ? ([m
+[32m+[m[32m            <View style={styles.speedBadge}>[m
+[32m+[m[32m              <MaterialIcons name="speed" size={17} color={theme.tint} />[m
+[32m+[m[32m              <Text style={[styles.speedBadgeText, { color: palette.textStrong }]}>{Math.round(liveLocation.speed)} km/h</Text>[m
+[32m+[m[32m            </View>[m
+[32m+[m[32m          ) : null}[m
+         </View>[m
+[31m-        <View style={styles.infoRow}>[m
+[31m-          <Text style={styles.infoIcon}>🚌</Text>[m
+[32m+[m[32m        <View style={styles.trackingGrid}>[m
+[32m+[m[32m          <View style={[styles.trackingMetric, { backgroundColor: palette.screenBg }]}>[m
+[32m+[m[32m            <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Driver</Text>[m
+           {role === 'admin' && isEditingDriver ? ([m
+             <View style={styles.editRow}>[m
+               <TextInput[m
+[36m@@ -1214,8 +1316,8 @@[m [mexport default function TrackScreen() {[m
+               </Pressable>[m
+             </View>[m
+           ) : ([m
+[31m-            <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-              Driver: {selectedBus?.driverName ?? 'Assign driver'}[m
+[32m+[m[32m              <Text style={[styles.metricValue, { color: palette.textStrong }]}>[m
+[32m+[m[32m              {selectedBus?.driverName ?? 'Driver not assigned'}[m
+               {role === 'admin' ? ([m
+                 <Text style={[styles.editLink, { color: theme.tint }]} onPress={() => setIsEditingDriver(true)}>[m
+                   {' '}[m
+[36m@@ -1225,26 +1327,18 @@[m [mexport default function TrackScreen() {[m
+             </Text>[m
+           )}[m
+         </View>[m
+[31m-        <View style={styles.infoRow}>[m
+[31m-          <Text style={styles.infoIcon}>📍</Text>[m
+[31m-          <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-            {routePoints.length ? `Assigned route has ${routePoints.length} stops` : 'No assigned route stops'}[m
+[31m-          </Text>[m
+[31m-        </View>[m
+[31m-        <View style={styles.infoRow}>[m
+[31m-          <Text style={styles.infoIcon}>🛣️</Text>[m
+[31m-          <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-          </Text>[m
+[31m-        </View>[m
+[31m-        <View style={styles.infoRow}>[m
+[31m-          <Text style={styles.infoIcon}>⏱️</Text>[m
+[31m-          <Text style={[styles.infoText, { color: palette.textMuted }]}>[m
+[31m-            Last update: {lastUpdatedAt ? formatAge(lastUpdatedAt) : 'Waiting for first location…'}{' '}[m
+[31m-            {isStale ? '(stale)' : ''}[m
+[31m-          </Text>[m
+[32m+[m[32m          <View style={[styles.trackingMetric, { backgroundColor: palette.screenBg }]}>[m
+[32m+[m[32m            <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Route</Text>[m
+[32m+[m[32m            <Text style={[styles.metricValue, { color: palette.textStrong }]} numberOfLines={1}>{routeSummary}</Text>[m
+[32m+[m[32m          </View>[m
+[32m+[m[32m          <View style={[styles.trackingMetric, { backgroundColor: palette.screenBg }]}>[m
+[32m+[m[32m            <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Last updated</Text>[m
+[32m+[m[32m            <Text style={[styles.metricValue, { color: palette.textStrong }]}>{lastUpdatedAt ? `${formatAge(lastUpdatedAt)}${isStale ? ' · Stale' : ''}` : 'Awaiting first location'}</Text>[m
+[32m+[m[32m          </View>[m
+         </View>[m
+[32m+[m[32m      </View>[m
+ [m
+[31m-        <View style={[styles.routeForm, { borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m      <View style={[styles.routeForm, styles.routePlannerCard, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+           <Pressable[m
+             style={styles.routePlannerHeader}[m
+             onPress={() => setIsRoutePlannerExpanded((expanded) => !expanded)}[m
+[36m@@ -1256,70 +1350,88 @@[m [mexport default function TrackScreen() {[m
+                 <MaterialIcons name="alt-route" size={20} color={theme.tint} />[m
+               </View>[m
+               <View style={styles.routePlannerTitleGroup}>[m
+[31m-                <Text style={[styles.routePlannerTitle, { color: palette.textStrong }]}>Plan a route</Text>[m
+[32m+[m[32m              <Text style={[styles.routePlannerTitle, { color: palette.textStrong }]}>Plan Your Route</Text>[m
+                 <Text style={[styles.routePlannerSubtitle, { color: palette.textSubtle }]} numberOfLines={1}>[m
+[31m-                  {routePolyline.length > 1 ? `${routePolyline.length} route points · ${startQuery} to ${endQuery}` : 'Choose a start and destination'}[m
+[32m+[m[32m                  {plannedRoutePolyline.length > 1 ? `${startQuery} to ${endQuery}` : 'Choose your start and destination'}[m
+                 </Text>[m
+               </View>[m
+             </View>[m
+             <MaterialIcons name={isRoutePlannerExpanded ? 'expand-less' : 'expand-more'} size={24} color={palette.textSubtle} />[m
+           </Pressable>[m
+           {isRoutePlannerExpanded ? <View style={styles.routePlannerBody}>[m
+[31m-          <TextInput[m
+[31m-            value={startQuery}[m
+[31m-            onChangeText={setStartQuery}[m
+[31m-            placeholder="Start address"[m
+[31m-            style={[[m
+[31m-              styles.input,[m
+[31m-              {[m
+[31m-                backgroundColor: palette.inputBg,[m
+[31m-                borderColor: palette.inputBorder,[m
+[31m-                color: palette.textStrong,[m
+[31m-              },[m
+[31m-            ]}[m
+[31m-            placeholderTextColor={palette.textSubtle}[m
+[31m-          />[m
+[31m-          <TextInput[m
+[31m-            value={endQuery}[m
+[31m-            onChangeText={setEndQuery}[m
+[31m-            placeholder="Destination address"[m
+[31m-            style={[[m
+[31m-              styles.input,[m
+[31m-              {[m
+[31m-                backgroundColor: palette.inputBg,[m
+[31m-                borderColor: palette.inputBorder,[m
+[31m-                color: palette.textStrong,[m
+[31m-              },[m
+[31m-            ]}[m
+[31m-            placeholderTextColor={palette.textSubtle}[m
+[31m-          />[m
+[32m+[m[32m          <View style={styles.routeInputGroup}>[m
+[32m+[m[32m            <Text style={[styles.routeInputLabel, { color: palette.textStrong }]}>Starting point</Text>[m
+[32m+[m[32m            <Pressable[m
+[32m+[m[32m              style={[styles.locationField, { backgroundColor: palette.inputBg, borderColor: palette.inputBorder }]}[m
+[32m+[m[32m              onPress={() => openRouteLocationPicker('start')}[m
+[32m+[m[32m              accessibilityRole="button"[m
+[32m+[m[32m              accessibilityLabel={`Starting point: ${startQuery || 'Choose a starting point'}`}>[m
+[32m+[m[32m              <MaterialIcons name="my-location" size={19} color={theme.tint} />[m
+[32m+[m[32m              <Text style={[styles.locationFieldText, { color: startQuery ? palette.textStrong : palette.textMuted }]} numberOfLines={1}>{startQuery || 'Choose a starting point'}</Text>[m
+[32m+[m[32m              <MaterialIcons name="search" size={19} color={palette.textMuted} />[m
+[32m+[m[32m            </Pressable>[m
+[32m+[m[32m          </View>[m
+[32m+[m[32m          <Pressable[m
+[32m+[m[32m            style={[styles.swapButton, { borderColor: palette.cardBorder }]}[m
+[32m+[m[32m            onPress={swapRouteLocations}[m
+[32m+[m[32m            disabled={isGeocoding}[m
+[32m+[m[32m            accessibilityRole="button"[m
+[32m+[m[32m            accessibilityLabel="Swap starting point and destination">[m
+[32m+[m[32m            <MaterialIcons name="swap-vert" size={18} color={theme.tint} />[m
+[32m+[m[32m            <Text style={[styles.swapButtonText, { color: theme.tint }]}>Swap Locations</Text>[m
+[32m+[m[32m          </Pressable>[m
+[32m+[m[32m          <View style={styles.routeInputGroup}>[m
+[32m+[m[32m            <Text style={[styles.routeInputLabel, { color: palette.textStrong }]}>Destination</Text>[m
+[32m+[m[32m            <Pressable[m
+[32m+[m[32m              style={[styles.locationField, { backgroundColor: palette.inputBg, borderColor: palette.inputBorder }]}[m
+[32m+[m[32m              onPress={() => openRouteLocationPicker('destination')}[m
+[32m+[m[32m              accessibilityRole="button"[m
+[32m+[m[32m              accessibilityLabel={`Destination: ${endQuery || 'Choose a destination'}`}>[m
+[32m+[m[32m              <MaterialIcons name="place" size={19} color="#dc2626" />[m
+[32m+[m[32m              <Text style={[styles.locationFieldText, { color: endQuery ? palette.textStrong : palette.textMuted }]} numberOfLines={1}>{endQuery || 'Search for an address'}</Text>[m
+[32m+[m[32m              <MaterialIcons name="search" size={19} color={palette.textMuted} />[m
+[32m+[m[32m            </Pressable>[m
+[32m+[m[32m          </View>[m
+           <Pressable[m
+             style={[[m
+[31m-              styles.secondaryButton,[m
+[31m-              { backgroundColor: isDark ? '#1f2937' : '#e2e8f0' },[m
+[32m+[m[32m              styles.planRouteButton,[m
+[32m+[m[32m              { backgroundColor: isGeocoding ? '#94a3b8' : theme.tint },[m
+               isGeocoding ? styles.primaryButtonDisabled : undefined,[m
+             ]}[m
+[31m-            onPress={handleBuildTypedRoute}[m
+[32m+[m[32m            onPress={handlePlanRoute}[m
+             disabled={isGeocoding}[m
+           >[m
+             <View style={styles.routeButtonContent}>[m
+               <MaterialIcons[m
+[31m-                name={routePolyline.length ? 'check-circle' : 'alt-route'}[m
+[32m+[m[32m                name={plannedRoutePolyline.length ? 'check-circle' : 'alt-route'}[m
+                 size={18}[m
+[31m-                color={routePolyline.length ? '#16a34a' : palette.textStrong}[m
+[32m+[m[32m                color="#fff"[m
+               />[m
+[31m-              <Text style={[styles.secondaryButtonText, { color: palette.textStrong }]}>[m
+[31m-                {isGeocoding ? 'Finding route…' : routePolyline.length ? 'Route ready' : 'Build route'}[m
+[32m+[m[32m              <Text style={styles.planRouteButtonText}>[m
+[32m+[m[32m                {isGeocoding ? 'Planning route…' : 'Plan Route'}[m
+               </Text>[m
+             </View>[m
+           </Pressable>[m
+[31m-          <Pressable style={styles.ghostButton} onPress={handleResetToFallback}>[m
+[32m+[m[32m          {plannedRoutePolyline.length > 1 ? ([m
+[32m+[m[32m          <View style={[styles.routeEstimate, { backgroundColor: palette.screenBg, borderColor: palette.cardBorder }]}>[m
+[32m+[m[32m              <View style={styles.routeEstimateMetric}>[m
+[32m+[m[32m                <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Distance</Text>[m
+[32m+[m[32m                <Text style={[styles.metricValue, { color: palette.textStrong }]}>{plannedRouteDistanceMeters == null ? 'Unavailable' : formatRouteDistance(plannedRouteDistanceMeters)}</Text>[m
+[32m+[m[32m              </View>[m
+[32m+[m[32m              <View style={styles.routeEstimateMetric}>[m
+[32m+[m[32m                <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Estimated travel time</Text>[m
+[32m+[m[32m                <Text style={[styles.metricValue, { color: palette.textStrong }]}>{plannedRouteDurationSeconds == null ? 'Unavailable' : formatRouteDuration(plannedRouteDurationSeconds)}</Text>[m
+[32m+[m[32m              </View>[m
+[32m+[m[32m              <Text style={[styles.routeEstimateNote, { color: palette.textMuted }]}>A personal route preview only. It does not change the school bus route or assigned stops.</Text>[m
+[32m+[m[32m            </View>[m
+[32m+[m[32m          ) : null}[m
+[32m+[m[32m          <Pressable style={styles.ghostButton} onPress={handleClearRoutePlan}>[m
+             <Text style={[styles.ghostButtonText, { color: palette.ghostText }]}>[m
+[31m-              {routePolyline.length ? 'Clear route' : 'Reset to default route'}[m
+[32m+[m[32m              {plannedRoutePolyline.length ? 'Clear route plan' : 'Clear selected locations'}[m
+             </Text>[m
+           </Pressable>[m
+           </View> : null}[m
+[31m-        </View>[m
+[32m+[m[32m      </View>[m
+         {isRouting ? ([m
+           <View style={styles.infoRow}>[m
+             <Text style={styles.infoIcon}>🧭</Text>[m
+[36m@@ -1330,7 +1442,6 @@[m [mexport default function TrackScreen() {[m
+         ) : null}[m
+ [m
+         {role === 'driver' ? <Text style={[styles.infoText, { color: palette.textMuted }]}>Use the Driver tab to start a trip; it shares the device’s live GPS instead of simulating a route.</Text> : null}[m
+[31m-      </View>[m
+       <View style={[styles.safetyCard, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>[m
+         <View style={styles.safetyHeader}>[m
+           <View style={[styles.statusDot, { backgroundColor: safetyTracking ? '#16a34a' : '#d97706' }]} />[m
+[36m@@ -1375,6 +1486,21 @@[m [mfunction formatAge(timestamp: number): string {[m
+   return `${diffHr}h ago`;[m
+ }[m
+ [m
+[32m+[m[32mfunction formatRouteDistance(distanceMeters: number): string {[m
+[32m+[m[32m  if (!Number.isFinite(distanceMeters) || distanceMeters < 0) return 'Unavailable';[m
+[32m+[m[32m  if (distanceMeters < 1000) return `${Math.round(distanceMeters)} m`;[m
+[32m+[m[32m  return `${(distanceMeters / 1000).toFixed(1)} km`;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction formatRouteDuration(durationSeconds: number): string {[m
+[32m+[m[32m  if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return 'Unavailable';[m
+[32m+[m[32m  const totalMinutes = Math.max(1, Math.round(durationSeconds / 60));[m
+[32m+[m[32m  const hours = Math.floor(totalMinutes / 60);[m
+[32m+[m[32m  const minutes = totalMinutes % 60;[m
+[32m+[m[32m  if (!hours) return `About ${totalMinutes} min`;[m
+[32m+[m[32m  return minutes ? `About ${hours} hr ${minutes} min` : `About ${hours} hr`;[m
+[32m+[m[32m}[m
+[32m+[m
+ function SkeletonBlock({[m
+   height,[m
+   width,[m
+[36m@@ -1613,9 +1739,10 @@[m [mconst styles = StyleSheet.create({[m
+   },[m
+   infoCard: {[m
+     backgroundColor: '#fff',[m
+[31m-    borderRadius: 24,[m
+[31m-    padding: 24,[m
+[31m-    gap: 12,[m
+[32m+[m[32m    borderRadius: 20,[m
+[32m+[m[32m    borderWidth: 1,[m
+[32m+[m[32m    padding: 18,[m
+[32m+[m[32m    gap: 16,[m
+     shadowColor: '#000',[m
+     shadowOpacity: 0.08,[m
+     shadowRadius: 12,[m
+[36m@@ -1623,12 +1750,21 @@[m [mconst styles = StyleSheet.create({[m
+     elevation: 4,[m
+   },[m
+   infoTitle: {[m
+[31m-    fontSize: 20,[m
+[32m+[m[32m    fontSize: 19,[m
+     fontWeight: '700',[m
+     color: '#0f172a',[m
+     lineHeight: 26,[m
+     letterSpacing: -0.2,[m
+   },[m
+[32m+[m[32m  trackingHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },[m
+[32m+[m[32m  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 7 },[m
+[32m+[m[32m  statusBadgeText: { fontSize: 13, fontWeight: '700', textTransform: 'capitalize' },[m
+[32m+[m[32m  speedBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12, backgroundColor: '#eff6ff' },[m
+[32m+[m[32m  speedBadgeText: { fontSize: 13, fontWeight: '700' },[m
+[32m+[m[32m  trackingGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },[m
+[32m+[m[32m  trackingMetric: { flexBasis: '48%', flexGrow: 1, minWidth: 125, minHeight: 68, justifyContent: 'center', gap: 4, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 9 },[m
+[32m+[m[32m  metricLabel: { fontSize: 11, fontWeight: '600' },[m
+[32m+[m[32m  metricValue: { fontSize: 13, fontWeight: '700' },[m
+   infoRow: {[m
+     flexDirection: 'row',[m
+     alignItems: 'center',[m
+[36m@@ -1683,8 +1819,11 @@[m [mconst styles = StyleSheet.create({[m
+   },[m
+   routeForm: {[m
+     marginTop: 12,[m
+[31m-    borderTopWidth: StyleSheet.hairlineWidth,[m
+[31m-    paddingTop: 12,[m
+[32m+[m[32m  },[m
+[32m+[m[32m  routePlannerCard: {[m
+[32m+[m[32m    borderWidth: 1,[m
+[32m+[m[32m    borderRadius: 20,[m
+[32m+[m[32m    padding: 14,[m
+   },[m
+   routePlannerHeader: {[m
+     minHeight: 58,[m
+[36m@@ -1711,7 +1850,7 @@[m [mconst styles = StyleSheet.create({[m
+     gap: 3,[m
+   },[m
+   routePlannerTitle: {[m
+[31m-    fontSize: 16,[m
+[32m+[m[32m    fontSize: 17,[m
+     fontWeight: '700',[m
+   },[m
+   routePlannerSubtitle: {[m
+[36m@@ -1721,6 +1860,34 @@[m [mconst styles = StyleSheet.create({[m
+     paddingTop: 10,[m
+     gap: 10,[m
+   },[m
+[32m+[m[32m  routeInputGroup: { gap: 6 },[m
+[32m+[m[32m  routeInputLabel: { fontSize: 13, fontWeight: '600' },[m
+[32m+[m[32m  locationField: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13 },[m
+[32m+[m[32m  locationFieldText: { flex: 1, fontSize: 15, fontWeight: '500' },[m
+[32m+[m[32m  swapButton: { minHeight: 42, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 22, paddingHorizontal: 14 },[m
+[32m+[m[32m  swapButtonText: { fontSize: 13, fontWeight: '700' },[m
+[32m+[m[32m  planRouteButton: { minHeight: 50, marginTop: 4, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },[m
+[32m+[m[32m  planRouteButtonText: { color: '#fff', fontSize: 15, fontWeight: '700' },[m
+[32m+[m[32m  routeEstimate: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 12, borderWidth: 1, borderRadius: 13 },[m
+[32m+[m[32m  routeEstimateMetric: { flex: 1, minWidth: 120, gap: 4 },[m
+[32m+[m[32m  routeEstimateNote: { width: '100%', fontSize: 12, lineHeight: 17 },[m
+[32m+[m[32m  routePickerModal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.45)' },[m
+[32m+[m[32m  routePickerKeyboard: { justifyContent: 'flex-end' },[m
+[32m+[m[32m  routePickerSheet: { maxHeight: '90%', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: 14 },[m
+[32m+[m[32m  routePickerHandle: { width: 42, height: 4, borderRadius: 2, backgroundColor: '#94a3b8', alignSelf: 'center', marginBottom: 2 },[m
+[32m+[m[32m  routePickerHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },[m
+[32m+[m[32m  routePickerTitle: { fontSize: 19, fontWeight: '700' },[m
+[32m+[m[32m  routePickerSubtitle: { fontSize: 13 },[m
+[32m+[m[32m  routePickerClose: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f1f5f9' },[m
+[32m+[m[32m  locationChoice: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 9 },[m
+[32m+[m[32m  locationChoiceIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },[m
+[32m+[m[32m  locationChoiceText: { flex: 1, gap: 3 },[m
+[32m+[m[32m  locationChoiceTitle: { fontSize: 14, fontWeight: '700' },[m
+[32m+[m[32m  locationChoiceSubtitle: { fontSize: 12 },[m
+[32m+[m[32m  routePickerFootnote: { fontSize: 12, lineHeight: 17 },[m
+[32m+[m[32m  mapPickerPrompt: { position: 'absolute', zIndex: 6, top: 12, left: 12, right: 76, minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 13, borderWidth: 1, elevation: 4 },[m
+[32m+[m[32m  mapPickerPromptText: { flex: 1, fontSize: 13, fontWeight: '600' },[m
+[32m+[m[32m  mapPickerCancel: { fontSize: 13, fontWeight: '700', padding: 6 },[m
+   input: {[m
+     borderWidth: 1,[m
+     borderColor: '#d0d5dd',[m
+[36m@@ -1836,4 +2003,9 @@[m [mconst styles = StyleSheet.create({[m
+   permissionBanner: { padding: 12, borderRadius: 10, backgroundColor: '#fef3c7', gap: 6 },[m
+   permissionText: { fontSize: 14, color: '#78350f' },[m
+   settingsLink: { fontSize: 14, color: '#1d4ed8', fontWeight: '700', textDecorationLine: 'underline' },[m
+[32m+[m[32m  fullscreenStatus: { position: 'absolute', left: 12, right: 12, bottom: 128, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 14, borderWidth: 1, gap: 4 },[m
+[32m+[m[32m  fullscreenStatusTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },[m
+[32m+[m[32m  fullscreenStatusTitle: { flex: 1, fontSize: 14, fontWeight: '700', textTransform: 'capitalize' },[m
+[32m+[m[32m  fullscreenStatusDetails: { fontSize: 12 },[m
+[32m+[m[32m  showFullscreenStatus: { position: 'absolute', left: 14, bottom: 130, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', elevation: 3 },[m
+ });[m
+[1mdiff --git a/components/maps/FreeMap.expo-go.native.tsx b/components/maps/FreeMap.expo-go.native.tsx[m
+[1mindex a8c8b6c..09566e4 100644[m
+[1m--- a/components/maps/FreeMap.expo-go.native.tsx[m
+[1m+++ b/components/maps/FreeMap.expo-go.native.tsx[m
+[36m@@ -11,6 +11,7 @@[m [mconst ExpoGoFreeMap = forwardRef<FreeMapController, FreeMapProps>(function ExpoG[m
+   lines = [],[m
+   onPanDrag,[m
+   onMapReady,[m
+[32m+[m[32m  onPress,[m
+ }, ref) {[m
+   const mapRef = useRef<any>(null);[m
+ [m
+[36m@@ -43,6 +44,7 @@[m [mconst ExpoGoFreeMap = forwardRef<FreeMapController, FreeMapProps>(function ExpoG[m
+         initialRegion={initialRegion}[m
+         onPanDrag={onPanDrag}[m
+         onMapReady={onMapReady}[m
+[32m+[m[32m        onPress={(event) => onPress?.(event.nativeEvent.coordinate)}[m
+         showsCompass[m
+         showsUserLocation>[m
+         {lines.map((line) => line.coordinates.length > 1 ? ([m
+[1mdiff --git a/components/maps/FreeMap.maplibre.native.tsx b/components/maps/FreeMap.maplibre.native.tsx[m
+[1mindex cd69664..16a9d6f 100644[m
+[1m--- a/components/maps/FreeMap.maplibre.native.tsx[m
+[1m+++ b/components/maps/FreeMap.maplibre.native.tsx[m
+[36m@@ -32,6 +32,7 @@[m [mconst FreeMapMapLibre = forwardRef<FreeMapController, FreeMapProps>(function Fre[m
+   lines = [],[m
+   onPanDrag,[m
+   onMapReady,[m
+[32m+[m[32m  onPress,[m
+ }, ref) {[m
+   const cameraRef = useRef<CameraRef>(null);[m
+   const lineData = lines.length ? {[m
+[36m@@ -88,6 +89,10 @@[m [mconst FreeMapMapLibre = forwardRef<FreeMapController, FreeMapProps>(function Fre[m
+         attributionPosition={{ bottom: 8, right: 8 }}[m
+         logo={false}[m
+         compass[m
+[32m+[m[32m        onPress={(event) => {[m
+[32m+[m[32m          const [longitude, latitude] = event.nativeEvent.lngLat;[m
+[32m+[m[32m          onPress?.({ latitude, longitude });[m
+[32m+[m[32m        }}[m
+         onRegionWillChange={(event) => {[m
+           if (event.nativeEvent.userInteraction) onPanDrag?.();[m
+         }}[m
+[1mdiff --git a/components/maps/FreeMap.native.tsx b/components/maps/FreeMap.native.tsx[m
+[1mindex 0fb9379..fd5edb1 100644[m
+[1m--- a/components/maps/FreeMap.native.tsx[m
+[1m+++ b/components/maps/FreeMap.native.tsx[m
+[36m@@ -28,6 +28,7 @@[m [mexport type FreeMapProps = {[m
+   lines?: FreeMapLine[];[m
+   onPanDrag?: () => void;[m
+   onMapReady?: () => void;[m
+[32m+[m[32m  onPress?: (coordinate: MapCoordinate) => void;[m
+ };[m
+ [m
+ const FreeMap = forwardRef<FreeMapController, FreeMapProps>(function FreeMap(props, ref) {[m
+[1mdiff --git a/components/ui/AccordionSection.tsx b/components/ui/AccordionSection.tsx[m
+[1mnew file mode 100644[m
+[1mindex 0000000..a7d8878[m
+[1m--- /dev/null[m
+[1m+++ b/components/ui/AccordionSection.tsx[m
+[36m@@ -0,0 +1,81 @@[m
+[32m+[m[32mimport MaterialIcons from '@expo/vector-icons/MaterialIcons';[m
+[32m+[m[32mimport { ReactNode, useState } from 'react';[m
+[32m+[m[32mimport {[m
+[32m+[m[32m  LayoutAnimation,[m
+[32m+[m[32m  Platform,[m
+[32m+[m[32m  Pressable,[m
+[32m+[m[32m  StyleSheet,[m
+[32m+[m[32m  Text,[m
+[32m+[m[32m  UIManager,[m
+[32m+[m[32m  View,[m
+[32m+[m[32m} from 'react-native';[m
+[32m+[m
+[32m+[m[32mif (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {[m
+[32m+[m[32m  UIManager.setLayoutAnimationEnabledExperimental(true);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mtype Props = {[m
+[32m+[m[32m  title: string;[m
+[32m+[m[32m  subtitle: string;[m
+[32m+[m[32m  icon: React.ComponentProps<typeof MaterialIcons>['name'];[m
+[32m+[m[32m  children: ReactNode;[m
+[32m+[m[32m  borderColor: string;[m
+[32m+[m[32m  backgroundColor: string;[m
+[32m+[m[32m  textColor: string;[m
+[32m+[m[32m  mutedColor: string;[m
+[32m+[m[32m  tintColor: string;[m
+[32m+[m[32m};[m
+[32m+[m
+[32m+[m[32mexport function AccordionSection({[m
+[32m+[m[32m  title,[m
+[32m+[m[32m  subtitle,[m
+[32m+[m[32m  icon,[m
+[32m+[m[32m  children,[m
+[32m+[m[32m  borderColor,[m
+[32m+[m[32m  backgroundColor,[m
+[32m+[m[32m  textColor,[m
+[32m+[m[32m  mutedColor,[m
+[32m+[m[32m  tintColor,[m
+[32m+[m[32m}: Props) {[m
+[32m+[m[32m  const [expanded, setExpanded] = useState(false);[m
+[32m+[m
+[32m+[m[32m  const toggle = () => {[m
+[32m+[m[32m    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);[m
+[32m+[m[32m    setExpanded((value) => !value);[m
+[32m+[m[32m  };[m
+[32m+[m
+[32m+[m[32m  return ([m
+[32m+[m[32m    <View style={[styles.card, { borderColor, backgroundColor }]}>[m
+[32m+[m[32m      <Pressable[m
+[32m+[m[32m        onPress={toggle}[m
+[32m+[m[32m        style={styles.header}[m
+[32m+[m[32m        accessibilityRole="button"[m
+[32m+[m[32m        accessibilityState={{ expanded }}[m
+[32m+[m[32m        accessibilityLabel={`${title}. ${subtitle}`}>[m
+[32m+[m[32m        <View style={[styles.iconWrap, { backgroundColor: `${tintColor}18` }]}>[m
+[32m+[m[32m          <MaterialIcons name={icon} size={21} color={tintColor} />[m
+[32m+[m[32m        </View>[m
+[32m+[m[32m        <View style={styles.heading}>[m
+[32m+[m[32m          <Text style={[styles.title, { color: textColor }]}>{title}</Text>[m
+[32m+[m[32m          <Text style={[styles.subtitle, { color: mutedColor }]}>{subtitle}</Text>[m
+[32m+[m[32m        </View>[m
+[32m+[m[32m        <MaterialIcons[m
+[32m+[m[32m          name={expanded ? 'keyboard-arrow-up' : 'keyboard-arrow-down'}[m
+[32m+[m[32m          size={25}[m
+[32m+[m[32m          color={mutedColor}[m
+[32m+[m[32m        />[m
+[32m+[m[32m      </Pressable>[m
+[32m+[m[32m      {expanded ? <View style={styles.body}>{children}</View> : null}[m
+[32m+[m[32m    </View>[m
+[32m+[m[32m  );[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mconst styles = StyleSheet.create({[m
+[32m+[m[32m  card: { borderWidth: 1, borderRadius: 18, overflow: 'hidden' },[m
+[32m+[m[32m  header: { minHeight: 78, flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 },[m
+[32m+[m[32m  iconWrap: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },[m
+[32m+[m[32m  heading: { flex: 1, gap: 3 },[m
+[32m+[m[32m  title: { fontSize: 17, fontWeight: '700' },[m
+[32m+[m[32m  subtitle: { fontSize: 13 },[m
+[32m+[m[32m  body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },[m
+[32m+[m[32m});[m
+[1mdiff --git a/docs/FEATURES.md b/docs/FEATURES.md[m
+[1mindex 530a695..e4fd529 100644[m
+[1m--- a/docs/FEATURES.md[m
+[1m+++ b/docs/FEATURES.md[m
+[36m@@ -6,7 +6,9 @@[m
+ - **Admin:** creates school buses and routes, assigns drivers and attendants through a callable Cloud Function, and assigns children to buses.[m
+ - **Driver:** starts and finishes a trip for the assigned bus; while the trip is active and Driver Tools is open, foreground GPS updates are written to Realtime Database at `liveLocations/{busId}`.[m
+ - **Attendant:** views the assigned bus's student roster and records boarding/drop-off events in Firestore `checkIns` during an active trip.[m
+[31m-- **Parent map:** displays the current bus position when available. Android uses the native Google map provider; iOS uses its default native map provider. Web does not render an interactive map.[m
+[32m+[m[32m- **Parent map:** the native Track screen displays the current bus position when available. Expo Go on iOS uses its bundled native map; installed builds use the configured OpenStreetMap-based MapLibre map by default. The web Track screen provides a searchable place map, but does not currently show live school bus tracking.[m
+[32m+[m[32m- **Route preview:** native Track can geocode addresses with Photon and request a driving route from the public OSRM demo service. A preview route and its generated intermediate points are not administrator-created school stops or a dispatched trip.[m
+[32m+[m[32m- **Notification preferences:** Settings stores trip update, delay alert, and weekly summary preferences locally per user. Push alerts and delivered weekly summaries are not implemented.[m
+ [m
+ School GPS is not a background service. If the driver closes Driver Tools, the app is suspended, location permission is denied, or connectivity is lost, updates may stop or be delayed. There is no offline upload queue or location-history playback. The latest RTDB location is not automatically expired when a trip ends.[m
+ [m
+[1mdiff --git a/docs/USER_GUIDE.md b/docs/USER_GUIDE.md[m
+[1mnew file mode 100644[m
+[1mindex 0000000..c03f8d5[m
+[1m--- /dev/null[m
+[1m+++ b/docs/USER_GUIDE.md[m
+[36m@@ -0,0 +1,114 @@[m
+[32m+[m[32m# Austangel User Guide[m
+[32m+[m
+[32m+[m[32mThis guide describes features currently present in the app. Some notification and tracking features are still limited; those limits are called out below.[m
+[32m+[m
+[32m+[m[32m## Contents[m
+[32m+[m
+[32m+[m[32m- [Getting started](#getting-started)[m
+[32m+[m[32m- [Create an account and sign in](#create-an-account-and-sign-in)[m
+[32m+[m[32m- [Choose or change a service](#choose-or-change-a-service)[m
+[32m+[m[32m- [School Transport](#school-transport)[m
+[32m+[m[32m- [Track a bus](#track-a-bus)[m
+[32m+[m[32m- [Plan a route](#plan-a-route)[m
+[32m+[m[32m- [Map controls and fullscreen](#map-controls-and-fullscreen)[m
+[32m+[m[32m- [Driver and attendant tasks](#driver-and-attendant-tasks)[m
+[32m+[m[32m- [Travel and rides](#travel-and-rides)[m
+[32m+[m[32m- [Settings and notifications](#settings-and-notifications)[m
+[32m+[m[32m- [Location privacy and safety](#location-privacy-and-safety)[m
+[32m+[m[32m- [Troubleshooting](#troubleshooting)[m
+[32m+[m[32m- [Feature index](#feature-index)[m
+[32m+[m
+[32m+[m[32m## Getting started[m
+[32m+[m
+[32m+[m[32m1. Open Austangel and choose **School Transport** or **Travel & Rides**.[m
+[32m+[m[32m2. Sign in, or create an account with an email and password that meets the on-screen requirements.[m
+[32m+[m[32m3. Your available screens depend on your account role and its approved assignments. If a bus, child, trip, or admin tool is missing, ask an administrator to check your account setup.[m
+[32m+[m
+[32m+[m[32mTest accounts in repository-local emulator documentation only work with the local Firebase emulators. They are not public or production accounts.[m
+[32m+[m
+[32m+[m[32m## Create an account and sign in[m
+[32m+[m
+[32m+[m[32mUse **Sign Up** to create an account and **Sign In** for an existing account. Use the same email address and selected service associated with your account. Sign-in does not grant a role or bus assignment by itself. Access is controlled by the account profile and Firebase security.[m
+[32m+[m
+[32m+[m[32m## Choose or change a service[m
+[32m+[m
+[32m+[m[32mThe service selector offers School Transport and Travel & Rides. Choose the service before continuing to its sign-in or app screens. The saved service preference changes which Austangel experience opens; it does not change your role or grant access to another service's data. Return to the service selector from the welcome/sign-in flow when you need to choose the other experience.[m
+[32m+[m
+[32m+[m[32m## School Transport[m
+[32m+[m
+[32m+[m[32mThe available tabs depend on role. Parents can view buses associated with their children. Drivers use **Driver** to start or finish a trip for their assigned bus. Attendants use **Attendant** to view a roster and record boarding or drop-off check-ins during an active trip. Administrators use **Admin** to manage buses, routes, and assignments.[m
+[32m+[m
+[32m+[m[32m### Track a bus[m
+[32m+[m
+[32m+[m[32mOpen **Track** and select an available bus when bus choices are shown. Drivers and attendants without an assignment can still use the personal route planner, but live bus tracking requires an assigned bus. The status says **Bus live** when a recent GPS point is available, **GPS signal lost** when the last point is more than two minutes old, or **Waiting for GPS** before the first point arrives. Speed is shown only when the device reports it. Driver and assigned route details depend on the selected bus's stored data.[m
+[32m+[m
+[32m+[m[32mParents need an assigned child and that child's bus assignment to see their bus. Drivers and attendants need an administrator to assign them to a bus and route.[m
+[32m+[m
+[32m+[m[32m### Plan a route[m
+[32m+[m
+[32m+[m[32mExpand **Plan Your Route** and tap either location field. In the location sheet, search for an address or landmark, choose **My Current Location**, or choose **Choose on Map** and tap the map to place a pin. GPS permission is requested only when you choose current location; if permission is denied, search and map selection remain available. Use **Swap Locations** to reverse the endpoints, then choose **Plan Route**. When the routing service returns them, the app shows an estimated distance and travel time and draws the preview on the map. Search suggestions use configured place search (Photon/OpenStreetMap in the free default setup); route lines use the public OSRM demo routing service. Estimates are not live traffic predictions.[m
+[32m+[m
+[32m+[m[32mThe route preview is stored in local screen state only. Planning, swapping, and clearing it do not change the school's assigned route or stops. Only administrator-managed route data should be treated as official school stops.[m
+[32m+[m
+[32m+[m[32m### Map controls and fullscreen[m
+[32m+[m
+[32m+[m[32m- Search for a destination or location using the search field above the map.[m
+[32m+[m[32m- Use **+** and **−** to zoom, the target control to return to the current focus, refresh to reload the displayed location, and expand to open the fullscreen map.[m
+[32m+[m[32m- Fullscreen shows the map, route legend, map controls, and a compact bus status panel. Hide the panel for more map space and tap the bus button to show it again.[m
+[32m+[m
+[32m+[m[32mMap styling depends on the platform and build. On web, Track currently provides a searchable place map rather than live school bus tracking. Map tiles and public geocoding/routing services require network access.[m
+[32m+[m
+[32m+[m[32m### Driver and attendant tasks[m
+[32m+[m
+[32m+[m[32mDrivers start trips from **Driver**, allow foreground location access, and keep Driver Tools active for bus GPS updates. Finish the trip from the same screen. Attendants can record boarding and drop-off check-ins from **Attendant** while a trip is active. If controls are unavailable, ask an administrator to verify the bus, route, and role assignments.[m
+[32m+[m
+[32m+[m[32m## Travel and rides[m
+[32m+[m
+[32m+[m[32mTravel users can request a ride by entering pickup and drop-off information. The current fare estimate is not turn-by-turn navigation or traffic-aware dispatch. Payment availability depends on the configured payment service. Drivers need the required verification and trip access before accepting and monitoring rides.[m
+[32m+[m
+[32m+[m[32m## Settings and notifications[m
+[32m+[m
+[32m+[m[32mOpen **Settings** to change the app appearance, distance units, notification preferences, and account information. Tap a section heading to expand or collapse it. Admin code promotion is verified by the server; never share the code. The Developer section appears only in development builds.[m
+[32m+[m
+[32m+[m[32mNotification switches currently save preferences on the device. Push trip alerts, delay alerts, and delivered weekly summaries are not active yet, so enabling a switch does not guarantee a notification or summary will be sent.[m
+[32m+[m
+[32m+[m[32m## Location privacy and safety[m
+[32m+[m
+[32m+[m[32mSchool bus GPS is shared while a driver has an active trip and Driver Tools is open with foreground location permission and network access. It can pause if the app is closed or suspended, permission is removed, or connectivity is lost. Background location collection, offline upload, and location-history playback are not implemented.[m
+[32m+[m
+[32m+[m[32mOnly share your trip link with people you trust. Use SOS only for a real safety concern; availability depends on the connected backend. Review the [Privacy Policy](../PRIVACY_POLICY.md) for current data handling details.[m
+[32m+[m
+[32m+[m[32m## Troubleshooting[m
+[32m+[m
+[32m+[m[32m### The map has no bus marker[m
+[32m+[m
+[32m+[m[32mCheck that the bus is assigned, the driver has started a trip, Driver Tools remains open, location permission is allowed, and the phone has network access. The Track screen cannot create GPS data when no driver device is publishing it.[m
+[32m+[m
+[32m+[m[32m### The location looks old[m
+[32m+[m
+[32m+[m[32mThe displayed last-update age is based on the last point received. Ask the driver to check GPS permission, trip status, Driver Tools, and connectivity. GPS can be inaccurate indoors or with a weak signal.[m
+[32m+[m
+[32m+[m[32m### I cannot see a driver or route[m
+[32m+[m
+[32m+[m[32mAsk an administrator to verify the bus's driver and route assignments. A test account without demo assignments can sign in but cannot test assigned-bus behavior.[m
+[32m+[m
+[32m+[m[32m### Route search or preview fails[m
+[32m+[m
+[32m+[m[32mCheck both address fields and network access, then try a more specific address. Photon and the public OSRM demo service may be unavailable or rate-limited; retry later if needed.[m
+[32m+[m
+[32m+[m[32m### A notification did not arrive[m
+[32m+[m
+[32m+[m[32mNotification delivery is not active yet. The current switches save local preferences only.[m
+[32m+[m
+[32m+[m[32m## Feature index[m
+[32m+[m
+[32m+[m[32m| Term | Meaning |[m
+[32m+[m[32m|---|---|[m
+[32m+[m[32m| Admin | Account role for managing school buses, routes, and assignments. |[m
+[32m+[m[32m| Attendant | School staff role for roster and trip check-ins. |[m
+[32m+[m[32m| Bus live | A recent bus GPS point was received. |[m
+[32m+[m[32m| Driver Tools | Driver screen for trip control and foreground GPS sharing. |[m
+[32m+[m[32m| GPS signal lost | The last received location is older than two minutes. |[m
+[32m+[m[32m| Route preview | A route line built from entered addresses; it is not an assigned trip. |[m
+[32m+[m[32m| School Transport | Austangel's school bus, roster, and trip experience. |[m
+[32m+[m[32m| Travel & Rides | Austangel's ride request and payment experience. |[m
+[1mdiff --git a/providers/AuthProvider.tsx b/providers/AuthProvider.tsx[m
+[1mindex 8ce1584..4f15fc5 100644[m
+[1m--- a/providers/AuthProvider.tsx[m
+[1m+++ b/providers/AuthProvider.tsx[m
+[36m@@ -1,11 +1,19 @@[m
+ import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';[m
+[31m-import { ReactNode, createContext, useContext, useEffect, useMemo, useState } from 'react';[m
+[32m+[m[32mimport { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';[m
+ [m
+ import { AustangelUser, UserRole, ServiceType, SchoolRole, TravelRole } from '@/models/user';[m
+ import { auth } from '@/services/firebase';[m
+ import { getUserProfile, upsertUserProfile } from '@/services/firestore/users';[m
+ [m
+ type AuthStatus = 'idle' | 'loading' | 'authorized' | 'unauthorized';[m
+[32m+[m[32mconst PROFILE_REQUEST_TIMEOUT_MS = 10_000;[m
+[32m+[m
+[32m+[m[32mfunction withTimeout<T>(operation: Promise<T>, message: string): Promise<T> {[m
+[32m+[m[32m  return new Promise((resolve, reject) => {[m
+[32m+[m[32m    const timeout = setTimeout(() => reject(new Error(message)), PROFILE_REQUEST_TIMEOUT_MS);[m
+[32m+[m[32m    operation.then(resolve, reject).finally(() => clearTimeout(timeout));[m
+[32m+[m[32m  });[m
+[32m+[m[32m}[m
+ [m
+ interface AuthContextValue {[m
+   status: AuthStatus;[m
+[36m@@ -32,6 +40,7 @@[m [mexport function AuthProvider({ children }: { children: ReactNode }) {[m
+   const [profile, setProfile] = useState<AustangelUser | null>(null);[m
+   const [status, setStatus] = useState<AuthStatus>('loading');[m
+   const [primaryService, setPrimaryService] = useState<ServiceType>('school');[m
+[32m+[m[32m  const preferredService = useRef<ServiceType | null>(null);[m
+ [m
+   const splitName = (value?: string | null) => {[m
+     const trimmed = value?.trim();[m
+[36m@@ -48,7 +57,10 @@[m [mexport function AuthProvider({ children }: { children: ReactNode }) {[m
+   const loadProfile = async (firebaseAccount: FirebaseUser) => {[m
+     setStatus('loading');[m
+     try {[m
+[31m-      let userProfile = await getUserProfile(firebaseAccount.uid);[m
+[32m+[m[32m      let userProfile = await withTimeout([m
+[32m+[m[32m        getUserProfile(firebaseAccount.uid),[m
+[32m+[m[32m        'Profile request timed out'[m
+[32m+[m[32m      );[m
+       if (!userProfile) {[m
+         const { firstName, lastName } = splitName(firebaseAccount.displayName);[m
+         userProfile = {[m
+[36m@@ -63,21 +75,30 @@[m [mexport function AuthProvider({ children }: { children: ReactNode }) {[m
+           createdAt: Date.now(),[m
+         };[m
+ [m
+[31m-        await upsertUserProfile(userProfile);[m
+[32m+[m[32m        await withTimeout(upsertUserProfile(userProfile), 'Profile setup timed out');[m
+       }[m
+ [m
+[31m-      setProfile(userProfile);[m
+[31m-      setPrimaryService(userProfile.primaryService ?? 'school');[m
+[32m+[m[32m      const service = preferredService.current ?? userProfile.primaryService ?? 'school';[m
+[32m+[m[32m      const activeProfile = { ...userProfile, primaryService: service };[m
+[32m+[m[32m      setProfile(activeProfile);[m
+[32m+[m[32m      setPrimaryService(service);[m
+[32m+[m[32m      if (userProfile.primaryService !== service) {[m
+[32m+[m[32m        void upsertUserProfile(activeProfile).catch((error) => {[m
+[32m+[m[32m          console.warn('Could not save the selected service:', error);[m
+[32m+[m[32m        });[m
+[32m+[m[32m      }[m
+       setStatus('authorized');[m
+     } catch (error) {[m
+       console.warn('Failed to load profile from Firestore, using fallback profile.', error);[m
+       const { firstName, lastName } = splitName(firebaseAccount.displayName);[m
+[32m+[m[32m      const service = preferredService.current ?? 'school';[m
+       const fallbackProfile: AustangelUser = {[m
+         id: firebaseAccount.uid,[m
+         email: firebaseAccount.email ?? '',[m
+[31m-        role: 'parent' as UserRole,[m
+[31m-        primaryService: 'school',[m
+[31m-        schoolRole: 'parent' as SchoolRole,[m
+[32m+[m[32m        role: (service === 'travel' ? 'passenger' : 'parent') as UserRole,[m
+[32m+[m[32m        primaryService: service,[m
+[32m+[m[32m        schoolRole: service === 'school' ? 'parent' as SchoolRole : undefined,[m
+[32m+[m[32m        travelRole: service === 'travel' ? 'passenger' as TravelRole : undefined,[m
+         firstName,[m
+         lastName,[m
+         displayName: firebaseAccount.displayName ?? firebaseAccount.email ?? 'Austangel User',[m
+[36m@@ -85,7 +106,7 @@[m [mexport function AuthProvider({ children }: { children: ReactNode }) {[m
+       };[m
+ [m
+       setProfile(fallbackProfile);[m
+[31m-      setPrimaryService('school');[m
+[32m+[m[32m      setPrimaryService(service);[m
+       setStatus('authorized');[m
+     }[m
+   };[m
+[36m@@ -99,6 +120,7 @@[m [mexport function AuthProvider({ children }: { children: ReactNode }) {[m
+           setStatus('unauthorized');[m
+         });[m
+       } else {[m
+[32m+[m[32m        preferredService.current = null;[m
+         setFirebaseUser(null);[m
+         setProfile(null);[m
+         setStatus('unauthorized');[m
+[36m@@ -109,13 +131,16 @@[m [mexport function AuthProvider({ children }: { children: ReactNode }) {[m
+   }, []);[m
+ [m
+   const switchService = async (service: ServiceType) => {[m
+[31m-    // Allow switching service even without profile (during login flow)[m
+[32m+[m[32m    preferredService.current = service;[m
+     setPrimaryService(service);[m
+[31m-    [m
+     if (profile) {[m
+[31m-      await upsertUserProfile({[m
+[32m+[m[32m      const nextProfile = { ...profile, primaryService: service };[m
+[32m+[m[32m      setProfile(nextProfile);[m
+[32m+[m[32m      void upsertUserProfile({[m
+         ...profile,[m
+         primaryService: service,[m
+[32m+[m[32m      }).catch((error) => {[m
+[32m+[m[32m        console.warn('Could not save the selected service:', error);[m
+       });[m
+     }[m
+   };[m
+[1mdiff --git a/services/firebase.ts b/services/firebase.ts[m
+[1mindex 641b889..d6c1798 100644[m
+[1m--- a/services/firebase.ts[m
+[1m+++ b/services/firebase.ts[m
+[36m@@ -1,7 +1,14 @@[m
+ // services/firebase.ts[m
+ [m
+ import { FirebaseApp, FirebaseOptions, getApp, getApps, initializeApp } from 'firebase/app';[m
+[31m-import { Auth, connectAuthEmulator, getAuth, initializeAuth } from 'firebase/auth';[m
+[32m+[m[32mimport {[m
+[32m+[m[32m  Auth,[m
+[32m+[m[32m  connectAuthEmulator,[m
+[32m+[m[32m  getAuth,[m
+[32m+[m[32m  initializeAuth,[m
+[32m+[m[32m} from 'firebase/auth';[m
+[32m+[m[32mimport * as FirebaseAuth from 'firebase/auth';[m
+[32m+[m[32mimport ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';[m
+ import { connectDatabaseEmulator, Database, getDatabase } from 'firebase/database';[m
+ import { connectFirestoreEmulator, Firestore, getFirestore } from 'firebase/firestore';[m
+ import { connectFunctionsEmulator, Functions, getFunctions } from 'firebase/functions';[m
+[36m@@ -45,11 +52,26 @@[m [mif (!hasEnvConfig) {[m
+ }[m
+ [m
+ const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);[m
+[32m+[m[32m// The React Native entry point exports this helper, but Firebase's shared[m
+[32m+[m[32m// TypeScript declarations currently omit it from the `firebase/auth` barrel.[m
+[32m+[m[32mconst getReactNativePersistence = (FirebaseAuth as typeof FirebaseAuth & {[m
+[32m+[m[32m  getReactNativePersistence: (storage: typeof ReactNativeAsyncStorage) => any;[m
+[32m+[m[32m}).getReactNativePersistence;[m
+ [m
+ let auth: Auth;[m
+[31m-// `initializeAuth` is optional on web/Expo; `getAuth` will create an instance if none exists.[m
+[31m-// Using this guard avoids calling `initializeAuth` twice during fast refresh.[m
+[31m-auth = getApps().length ? getAuth(app) : initializeAuth(app);[m
+[32m+[m[32mif (Platform.OS === 'web') {[m
+[32m+[m[32m  auth = getAuth(app);[m
+[32m+[m[32m} else {[m
+[32m+[m[32m  try {[m
+[32m+[m[32m    auth = initializeAuth(app, {[m
+[32m+[m[32m      persistence: getReactNativePersistence(ReactNativeAsyncStorage),[m
+[32m+[m[32m    });[m
+[32m+[m[32m  } catch (error) {[m
+[32m+[m[32m    // Fast refresh can re-evaluate this module after Auth was already initialized.[m
+[32m+[m[32m    if ((error as { code?: string })?.code !== 'auth/already-initialized') throw error;[m
+[32m+[m[32m    auth = getAuth(app);[m
+[32m+[m[32m  }[m
+[32m+[m[32m}[m
+ [m
+ const db: Firestore = getFirestore(app);[m
+ const realtimeDb: Database = getDatabase(app);[m
