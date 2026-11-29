@@ -2,7 +2,7 @@
   "rules": {
     "liveLocations": {
       "$busId": {
-        ".read": "auth != null && (auth.token.role === 'admin' || root.child('userBusAccess').child(auth.uid).child($busId).val() === true)",
+        ".read": "auth != null && (auth.token.role === 'admin' || root.child('userBusAccess').child(auth.uid).child('buses').child($busId).val() === true)",
         ".write": "auth != null && (auth.token.role === 'admin' || root.child('busAssignments').child($busId).child('driverId').val() === auth.uid)",
         ".validate": "newData.hasChildren(['latitude', 'longitude', 'updatedAt']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('updatedAt').isNumber()",
         "latitude": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },

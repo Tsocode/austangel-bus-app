@@ -527,167 +527,162 @@ export const assignSchoolBusFleet = onCall(async (request) => {
 
 async function syncSchoolStaffProfileAssignment(userId: string): Promise<void> {
   const userRef = db.doc(`users/${userId}`);
-  const user = await userRef.get();
-  if (!user.exists) return;
-  const userData = user.data() ?? {};
-  const schoolRole = userData.schoolRole ?? userData.role;
-  if (!['driver', 'attendant'].includes(String(schoolRole)) || userData.primaryService === 'travel') return;
-  const [driverBuses, attendantBuses] = await Promise.all([
-    db.collection('buses').where('driverId', '==', userId).limit(1).get(),
-    db.collection('buses').where('assignedAttendants', 'array-contains', userId).limit(1).get(),
-  ]);
-  const busId = driverBuses.docs[0]?.id ?? attendantBuses.docs[0]?.id ?? null;
-  if (userData.assignedBusId !== busId) {
-    await userRef.update({ assignedBusId: busId, updatedAt: Date.now() });
-  }
+  await db.runTransaction(async (transaction) => {
+    const user = await transaction.get(userRef);
+    if (!user.exists) return;
+    const userData = user.data() ?? {};
+    const schoolRole = userData.schoolRole ?? userData.role;
+    if (!['driver', 'attendant'].includes(String(schoolRole)) || userData.primaryService === 'travel') return;
+    const [driverBuses, attendantBuses] = await Promise.all([
+      transaction.get(db.collection('buses').where('driverId', '==', userId).limit(1)),
+      transaction.get(db.collection('buses').where('assignedAttendants', 'array-contains', userId).limit(1)),
+    ]);
+    const busId = driverBuses.docs[0]?.id ?? attendantBuses.docs[0]?.id ?? null;
+    if (userData.assignedBusId !== busId) {
+      transaction.update(userRef, { assignedBusId: busId, updatedAt: Date.now() });
+    }
+  });
 }
 
-async function setRealtimeBusAccess(userId: string, busId: string, allowed: boolean): Promise<void> {
-  const accessRef = realtimeDb.ref(`userBusAccess/${userId}/${busId}`);
-  if (allowed) await accessRef.set(true);
-  else await accessRef.remove();
-}
-
-export const syncBusRealtimeAssignment = onDocumentWritten('buses/{busId}', async (event) => {
-  const busId = event.params.busId;
-  const after = event.data?.after;
+async function syncRealtimeBusAssignment(busId: string): Promise<Record<string, unknown> | undefined> {
   const assignmentRef = realtimeDb.ref(`busAssignments/${busId}`);
-
-  if (!after?.exists) {
-    const previousBus = event.data?.before.data();
-    const previousParentIds = previousBus?.parentIds;
-    const previousAssignment = getBusAssignment(previousBus);
-    await assignmentRef.remove();
-    const previousStaffIds = [...new Set([
-      ...(previousAssignment.driverId ? [previousAssignment.driverId] : []),
-      ...previousAssignment.attendantIds,
-    ])];
-    await Promise.all(previousStaffIds.map(async (uid) => {
-      await syncSchoolStaffProfileAssignment(uid);
-      await setRealtimeBusAccess(uid, busId, false);
-    }));
-    if (Array.isArray(previousParentIds)) {
-      await Promise.all(previousParentIds.filter((uid): uid is string => typeof uid === 'string')
-        .map((uid) => syncParentBusAccess(uid)));
-    }
-    if (typeof previousBus?.routeId === 'string') {
-      await syncRouteParentIds(previousBus.routeId);
-    }
-    return;
-  }
-
-  const beforeBus = event.data?.before.data();
-  const afterBus = after.data() ?? {};
-  const beforeAssignment = getBusAssignment(beforeBus);
-  const afterAssignment = getBusAssignment(afterBus);
-  const previousStaffIds = new Set([
-    ...(beforeAssignment.driverId ? [beforeAssignment.driverId] : []),
-    ...beforeAssignment.attendantIds,
-  ]);
-  const nextStaffIds = new Set([
-    ...(afterAssignment.driverId ? [afterAssignment.driverId] : []),
-    ...afterAssignment.attendantIds,
-  ]);
-  await Promise.all([...new Set([...previousStaffIds, ...nextStaffIds])].map(async (uid) => {
-    await syncSchoolStaffProfileAssignment(uid);
-    await setRealtimeBusAccess(uid, event.params.busId, nextStaffIds.has(uid));
+  const reservation = await assignmentRef.transaction((current) => ({
+    revision: (typeof current?.revision === 'number' ? current.revision : 0) + 1,
   }));
-  await assignmentRef.set(getBusAssignment(afterBus));
-  const previousRouteId = event.data?.before.data()?.routeId;
-  const routeId = afterBus.routeId;
-  if (typeof previousRouteId === 'string' && previousRouteId !== routeId) {
-    await syncRouteParentIds(previousRouteId);
+  const revision = reservation.snapshot.val().revision as number;
+  const bus = await db.doc(`buses/${busId}`).get();
+  const busData = bus.data();
+  const assignment = getBusAssignment(busData);
+  await assignmentRef.transaction((current) =>
+    current?.revision === revision ? { ...assignment, revision } : undefined
+  );
+  return busData;
+}
+
+export const syncBusRealtimeAssignment = onDocumentWritten(
+  { document: 'buses/{busId}', retry: true },
+  async (event) => {
+    const busId = event.params.busId;
+    const beforeBus = event.data?.before.data();
+    const afterBus = event.data?.after.data();
+    const currentBus = await syncRealtimeBusAssignment(busId);
+    const staffIds = new Set<string>();
+    for (const bus of [beforeBus, afterBus, currentBus]) {
+      const assignment = getBusAssignment(bus);
+      if (assignment.driverId) staffIds.add(assignment.driverId);
+      assignment.attendantIds.forEach((uid) => staffIds.add(uid));
+    }
+    await Promise.all([...staffIds].map(async (uid) => {
+      await syncSchoolStaffProfileAssignment(uid);
+      await syncParentBusAccess(uid);
+    }));
+
+    const parentIds = new Set<string>();
+    const routeIds = new Set<string>();
+    for (const bus of [beforeBus, afterBus, currentBus]) {
+      if (Array.isArray(bus?.parentIds)) {
+        bus.parentIds.filter((uid: unknown): uid is string => typeof uid === 'string')
+          .forEach((uid: string) => parentIds.add(uid));
+      }
+      if (typeof bus?.routeId === 'string') routeIds.add(bus.routeId);
+    }
+    await Promise.all([...parentIds].map(syncParentBusAccess));
+    await Promise.all([...routeIds].map(syncRouteParentIds));
   }
-  if (typeof routeId === 'string') await syncRouteParentIds(routeId);
-});
+);
 
 async function syncParentBusAccess(parentId: string): Promise<void> {
-  const parentSnapshot = await db.doc(`users/${parentId}`).get();
-  if (!parentSnapshot.exists) {
-    await realtimeDb.ref(`userBusAccess/${parentId}`).remove();
-    return;
-  }
-
-  const [parentBuses, driverBuses, attendantBuses] = await Promise.all([
-    db.collection('buses').where('parentIds', 'array-contains', parentId).get(),
-    db.collection('buses').where('driverId', '==', parentId).get(),
-    db.collection('buses').where('assignedAttendants', 'array-contains', parentId).get(),
-  ]);
-  const access = Object.fromEntries(
-    [...parentBuses.docs, ...driverBuses.docs, ...attendantBuses.docs].map((bus) => [bus.id, true])
-  );
   const accessRef = realtimeDb.ref(`userBusAccess/${parentId}`);
-  if (!Object.keys(access).length) {
-    await accessRef.remove();
-  } else {
-    await accessRef.set(access);
+  const reservation = await accessRef.transaction((current) => ({
+    revision: (typeof current?.revision === 'number' ? current.revision : 0) + 1,
+  }));
+  const revision = reservation.snapshot.val().revision as number;
+  const parentSnapshot = await db.doc(`users/${parentId}`).get();
+  let buses: Record<string, boolean> = {};
+  if (parentSnapshot.exists) {
+    const [parentBuses, driverBuses, attendantBuses] = await Promise.all([
+      db.collection('buses').where('parentIds', 'array-contains', parentId).get(),
+      db.collection('buses').where('driverId', '==', parentId).get(),
+      db.collection('buses').where('assignedAttendants', 'array-contains', parentId).get(),
+    ]);
+    buses = Object.fromEntries(
+      [...parentBuses.docs, ...driverBuses.docs, ...attendantBuses.docs].map((bus) => [bus.id, true])
+    );
   }
+  await accessRef.transaction((current) =>
+    current?.revision === revision ? { revision, buses } : undefined
+  );
 }
 
 async function syncBusParentIds(busId: string): Promise<void> {
   const busRef = db.doc(`buses/${busId}`);
-  const busSnapshot = await busRef.get();
-  if (!busSnapshot.exists) return;
-  const routeId = busSnapshot.data()?.routeId;
-
-  const oldParentIds = Array.isArray(busSnapshot.data()?.parentIds)
-    ? busSnapshot.data()?.parentIds.filter((uid: unknown): uid is string => typeof uid === 'string')
-    : [];
-  const childQueries = await Promise.all(
-    ['defaultBusId', 'assignedBusId', 'busId', 'assignedBus'].map((field) =>
-      db.collectionGroup('children').where(field, '==', busId).get()
-    )
-  );
-  const parentIds = new Set<string>();
-  for (const querySnapshot of childQueries) {
-    for (const child of querySnapshot.docs) {
-      const ownerId = child.ref.parent.parent?.id;
-      if (ownerId) parentIds.add(ownerId);
-      const guardians = child.data().guardianIds;
-      if (Array.isArray(guardians)) {
-        guardians.filter((uid): uid is string => typeof uid === 'string').forEach((uid) => parentIds.add(uid));
+  const result = await db.runTransaction(async (transaction) => {
+    const busSnapshot = await transaction.get(busRef);
+    if (!busSnapshot.exists) return null;
+    const routeId = busSnapshot.data()?.routeId;
+    const oldParentIds = Array.isArray(busSnapshot.data()?.parentIds)
+      ? busSnapshot.data()?.parentIds.filter((uid: unknown): uid is string => typeof uid === 'string')
+      : [];
+    const childQueries = await Promise.all(
+      ['defaultBusId', 'assignedBusId', 'busId', 'assignedBus'].map((field) =>
+        transaction.get(db.collectionGroup('children').where(field, '==', busId))
+      )
+    );
+    const parentIds = new Set<string>();
+    for (const querySnapshot of childQueries) {
+      for (const child of querySnapshot.docs) {
+        const ownerId = child.ref.parent.parent?.id;
+        if (ownerId) parentIds.add(ownerId);
+        const guardians = child.data().guardianIds;
+        if (Array.isArray(guardians)) {
+          guardians.filter((uid): uid is string => typeof uid === 'string').forEach((uid) => parentIds.add(uid));
+        }
       }
     }
-  }
-
-  const nextParentIds = [...parentIds].sort();
-  if (JSON.stringify([...oldParentIds].sort()) !== JSON.stringify(nextParentIds)) {
-    await busRef.update({ parentIds: nextParentIds, updatedAt: Date.now() });
-  }
-  await Promise.all([...new Set([...oldParentIds, ...nextParentIds])].map(syncParentBusAccess));
-  if (typeof routeId === 'string') await syncRouteParentIds(routeId);
+    const nextParentIds = [...parentIds].sort();
+    if (JSON.stringify([...oldParentIds].sort()) !== JSON.stringify(nextParentIds)) {
+      transaction.update(busRef, { parentIds: nextParentIds, updatedAt: Date.now() });
+    }
+    return { oldParentIds, nextParentIds, routeId };
+  });
+  if (!result) return;
+  await Promise.all([...new Set([...result.oldParentIds, ...result.nextParentIds])].map(syncParentBusAccess));
+  if (typeof result.routeId === 'string') await syncRouteParentIds(result.routeId);
 }
 
 async function syncRouteParentIds(routeId: string): Promise<void> {
-  const routes = await db.collection('routes').doc(routeId).get();
-  if (!routes.exists) return;
-  const buses = await db.collection('buses').where('routeId', '==', routeId).get();
-  const parentIds = new Set<string>();
-  for (const bus of buses.docs) {
-    const ids = bus.data().parentIds;
-    if (Array.isArray(ids)) {
-      ids.filter((uid): uid is string => typeof uid === 'string').forEach((uid) => parentIds.add(uid));
+  await db.runTransaction(async (transaction) => {
+    const routeRef = db.collection('routes').doc(routeId);
+    const route = await transaction.get(routeRef);
+    if (!route.exists) return;
+    const buses = await transaction.get(db.collection('buses').where('routeId', '==', routeId));
+    const parentIds = new Set<string>();
+    for (const bus of buses.docs) {
+      const ids = bus.data().parentIds;
+      if (Array.isArray(ids)) {
+        ids.filter((uid): uid is string => typeof uid === 'string').forEach((uid) => parentIds.add(uid));
+      }
     }
-  }
-  const nextParentIds = [...parentIds].sort();
-  const current = Array.isArray(routes.data()?.parentIds)
-    ? routes.data()?.parentIds.filter((uid: unknown): uid is string => typeof uid === 'string')
-    : [];
-  if (JSON.stringify([...current].sort()) !== JSON.stringify(nextParentIds)) {
-    await routes.ref.update({ parentIds: nextParentIds, updatedAt: Date.now() });
-  }
+    const nextParentIds = [...parentIds].sort();
+    const current = Array.isArray(route.data()?.parentIds)
+      ? route.data()?.parentIds.filter((uid: unknown): uid is string => typeof uid === 'string')
+      : [];
+    if (JSON.stringify([...current].sort()) !== JSON.stringify(nextParentIds)) {
+      transaction.update(routeRef, { parentIds: nextParentIds, updatedAt: Date.now() });
+    }
+  });
 }
 
-export const syncRouteParentAccess = onDocumentWritten('routes/{routeId}', async (event) => {
+export const syncRouteParentAccess = onDocumentWritten({ document: 'routes/{routeId}', retry: true }, async (event) => {
   if (event.data?.after.exists) await syncRouteParentIds(event.params.routeId);
 });
 
-export const syncParentAccessFromProfile = onDocumentWritten('users/{userId}', async (event) => {
+export const syncParentAccessFromProfile = onDocumentWritten({ document: 'users/{userId}', retry: true }, async (event) => {
   await syncParentBusAccess(event.params.userId);
 });
 
 export const syncParentAccessFromChild = onDocumentWritten(
-  'users/{parentId}/children/{childId}',
+  { document: 'users/{parentId}/children/{childId}', retry: true },
   async (event) => {
     const before = event.data?.before.data();
     const after = event.data?.after.data();
@@ -751,32 +746,21 @@ export const rebuildRealtimeAccessMaps = onCall(async (request) => {
       busData.driverId = migratedDriverId;
       delete busData.assignedDriver;
     }
-    await realtimeDb.ref(`busAssignments/${bus.id}`).set(getBusAssignment(busData));
+    await syncRealtimeBusAssignment(bus.id);
     await syncBusParentIds(bus.id);
   }));
   const drivers = await db.collection('drivers').get();
   await Promise.all(drivers.docs.map((driver) => writePublicDriverProfile(driver.id, driver.data())));
   const parents = await db.collection('users').where('role', '==', 'parent').get();
-  await Promise.all(parents.docs.map((parent) => syncParentBusAccess(parent.id)));
   const users = await db.collection('users').get();
-  const currentBuses = await db.collection('buses').get();
   const schoolStaff = users.docs.filter((user) => {
     const data = user.data();
     return data.primaryService !== 'travel' && ['driver', 'attendant'].includes(String(data.schoolRole ?? data.role));
   });
   await Promise.all(schoolStaff.map(async (user) => {
-    const access: Record<string, boolean> = {};
-    for (const bus of currentBuses.docs) {
-      const assignment = getBusAssignment(bus.data());
-      if (assignment.driverId === user.id || assignment.attendantIds.includes(user.id)) {
-        access[bus.id] = true;
-      }
-    }
     await syncSchoolStaffProfileAssignment(user.id);
-    const accessRef = realtimeDb.ref(`userBusAccess/${user.id}`);
-    if (Object.keys(access).length) await accessRef.set(access);
-    else await accessRef.remove();
   }));
+  await Promise.all(users.docs.map((user) => syncParentBusAccess(user.id)));
 
   return { success: true, buses: buses.size, parents: parents.size, schoolStaff: schoolStaff.length, drivers: drivers.size };
 });
