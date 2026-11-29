@@ -477,6 +477,14 @@ export const assignSchoolBusFleet = onCall(async (request) => {
       }
     }
 
+    const changedSourceBuses = [...nextBusData.keys()].filter((id) => id !== normalizedBusId);
+    const sourceActiveTrips = await Promise.all(changedSourceBuses.map((id) =>
+      transaction.get(db.collection('trips').where('busId', '==', id).where('status', '==', 'in_progress'))
+    ));
+    if (sourceActiveTrips.some((trips) => !trips.empty)) {
+      throw new HttpsError('failed-precondition', 'End the active trip before moving staff from another bus.');
+    }
+
     const affectedStaffIds = new Set<string>(candidateIds);
     const oldTarget = targetSnapshot.data();
     if (typeof oldTarget.driverId === 'string') affectedStaffIds.add(oldTarget.driverId);
@@ -686,8 +694,9 @@ export const syncParentAccessFromChild = onDocumentWritten(
     const busIds = new Set<string>();
     for (const child of [before, after]) {
       if (!child) continue;
-      const busId = child.assignedBusId ?? child.defaultBusId ?? child.busId ?? child.assignedBus;
-      if (typeof busId === 'string' && busId.length > 0) busIds.add(busId);
+      for (const busId of [child.assignedBusId, child.defaultBusId, child.busId, child.assignedBus]) {
+        if (typeof busId === 'string' && busId.length > 0) busIds.add(busId);
+      }
     }
     await Promise.all([...busIds].map(syncBusParentIds));
     await syncParentBusAccess(event.params.parentId);
