@@ -22,11 +22,20 @@ rate limited to five attempts per account per hour.
 Realtime Database rules use backend-maintained `busAssignments` and
 `userBusAccess` nodes because RTDB rules cannot read Firestore documents.
 Firestore triggers keep those nodes current for bus assignments and child bus
-assignments. After deploying the functions and refreshing the admin custom
-claim, an admin should press **Sync Existing Firebase Access** in Settings.
+assignments. Access is eventually consistent; updates may briefly deny access
+while a mirror is rebuilt. Revision checks prevent an older overlapping sync
+from overwriting a newer one. Failed events are retried and must be monitored.
+
+The current RTDB rules require the versioned `userBusAccess/{uid}/buses` format;
+they do not read older flat access maps. Deploying only the rules or only the
+new functions can interrupt location access. Plan a maintenance window, back up
+the existing data, deploy the Firestore indexes and wait until they are ready,
+then coordinate the school functions and RTDB rules. After deploying, refresh
+the admin custom claim and press **Sync Existing Firebase Access** in Settings.
 This calls `rebuildRealtimeAccessMaps`, migrates legacy bus `assignedDriver`
 fields to `driverId`, and populates the mirrors for existing records.
 Parent location access is granted only for bus IDs on their child documents.
+Verify assigned and unassigned users on devices before ending maintenance.
 
 The `busAssignments` and `userBusAccess` nodes must only be written by trusted
 backend code. Do not grant client write access to these paths. The same
