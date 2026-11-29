@@ -21,6 +21,7 @@ import { TravelBookingInput, TravelFareQuote, TravelServiceClass } from '@/model
 import { createTripRequest, quoteTravelFare } from '@/services/firebase-travel';
 import { LocationAutocomplete, PlaceResult } from '@/components/LocationAutocomplete';
 import { Layout } from '@/constants/Layout';
+import { TRAVEL_BOOKING_ENABLED, TRAVEL_BOOKING_PAUSED_MESSAGE } from '@/constants/travelBooking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const rideClasses: { id: TravelServiceClass; name: string; detail: string }[] = [
@@ -113,6 +114,10 @@ export default function BookAppointmentScreen() {
   };
 
   const handleContinueToPayment = async () => {
+    if (!TRAVEL_BOOKING_ENABLED) {
+      setErrorMessage(TRAVEL_BOOKING_PAUSED_MESSAGE);
+      return;
+    }
     setSubmitting(true);
     setErrorMessage(null);
     try {
@@ -190,9 +195,10 @@ export default function BookAppointmentScreen() {
 
           {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
 
-          <TouchableOpacity style={[styles.continueButton, { backgroundColor: primaryColor, opacity: submitting ? 0.7 : 1 }]} onPress={handleContinueToPayment} disabled={submitting || loadingQuote}>
+          {!TRAVEL_BOOKING_ENABLED ? <Text style={{ color: theme.colors.text }} accessibilityRole="alert">{TRAVEL_BOOKING_PAUSED_MESSAGE}</Text> : null}
+          <TouchableOpacity style={[styles.continueButton, { backgroundColor: primaryColor, opacity: submitting || !TRAVEL_BOOKING_ENABLED ? 0.7 : 1 }]} onPress={handleContinueToPayment} disabled={submitting || loadingQuote || !TRAVEL_BOOKING_ENABLED}>
             {submitting ? <ActivityIndicator color="#fff" /> : <>
-              <Text style={styles.buttonText}>Continue to secure payment</Text>
+              <Text style={styles.buttonText}>{TRAVEL_BOOKING_ENABLED ? 'Continue to secure payment' : 'Booking temporarily unavailable'}</Text>
               <MaterialIcons name="arrow-forward" size={18} color="#fff" />
             </>}
           </TouchableOpacity>

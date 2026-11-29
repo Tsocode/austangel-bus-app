@@ -216,14 +216,14 @@ export default function DriverToolsScreen() {
   };
 
   if (status === 'loading' || isLoading) {
-    return <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}><ActivityIndicator style={{ marginTop: 40 }} color={theme.tint} /></SafeAreaView>;
+    return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.background }]}><ActivityIndicator style={{ marginTop: 40 }} color={theme.tint} /></SafeAreaView>;
   }
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.select({ ios: 'padding', android: undefined })}>
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
-        <SettingsButton />
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.background }]}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <SettingsButton style={styles.toolbar} />
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.heading, { color: theme.text }]}>{isAttendant ? 'Attendant Check-ins' : 'Driver Tools'}</Text>
             {!assignedBus ? (
@@ -274,7 +274,8 @@ export default function DriverToolsScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  container: { width: '100%', alignSelf: 'center', maxWidth: 1000, flexGrow: 1, paddingHorizontal: Layout.pageGutter, paddingTop: 88, paddingBottom: 36 },
+  container: { width: '100%', alignSelf: 'center', maxWidth: 1000, flexGrow: 1, paddingHorizontal: Layout.pageGutter, paddingTop: 20, paddingBottom: 36 },
+  toolbar: { position: 'relative', top: 0, right: 0, alignSelf: 'flex-end', marginBottom: 12 },
   card: { borderWidth: 1, borderRadius: 18, padding: 20, gap: 22 },
   heading: { fontSize: 24, fontWeight: '700' },
   description: { fontSize: 14, lineHeight: 21 },

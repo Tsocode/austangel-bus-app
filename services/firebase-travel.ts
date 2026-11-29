@@ -17,6 +17,7 @@ import { db } from "./firebase";
 import { AustangelUser } from "@/models/user";
 import { TravelBookingInput, TravelFareQuote, TravelTrip } from "@/models/travel-trip";
 import { functions } from "@/services/firebase";
+import { TRAVEL_BOOKING_ENABLED, TRAVEL_BOOKING_PAUSED_MESSAGE } from "@/constants/travelBooking";
 
 /**
  * Create a new user profile after signup
@@ -85,12 +86,14 @@ export async function quoteTravelFare(input: TravelBookingInput): Promise<Travel
 
 /** The server reprices and creates the trip; the client never supplies a charge amount. */
 export async function createTripRequest(input: TravelBookingInput): Promise<{ tripId: string } & TravelFareQuote> {
+  if (!TRAVEL_BOOKING_ENABLED) throw new Error(TRAVEL_BOOKING_PAUSED_MESSAGE);
   const create = httpsCallable<TravelBookingInput, { tripId: string } & TravelFareQuote>(functions, "createTravelBooking");
   const response = await create(input);
   return response.data;
 }
 
 export async function createTravelPaymentIntent(tripId: string): Promise<{ clientSecret: string; paymentIntentId: string }> {
+  if (!TRAVEL_BOOKING_ENABLED) throw new Error(TRAVEL_BOOKING_PAUSED_MESSAGE);
   const create = httpsCallable<{ tripId: string }, { clientSecret: string; paymentIntentId: string }>(
     functions,
     "createTravelPaymentIntent"

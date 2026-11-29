@@ -5,6 +5,29 @@ import { db } from '@/services/firebase';
 
 const USERS_COLLECTION = 'users';
 
+let pendingSignupProfile: Promise<void> | null = null;
+
+export function beginSignupProfileSetup(): () => void {
+  if (pendingSignupProfile) {
+    throw new Error('A signup profile is already being created.');
+  }
+
+  let finish: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  pendingSignupProfile = pending;
+
+  return () => {
+    if (pendingSignupProfile === pending) pendingSignupProfile = null;
+    finish();
+  };
+}
+
+export async function waitForSignupProfileSetup(): Promise<void> {
+  await pendingSignupProfile;
+}
+
 export async function getUserProfile(uid: string): Promise<AustangelUser | null> {
   const ref = doc(db, USERS_COLLECTION, uid);
   const snapshot = await getDoc(ref);
@@ -66,7 +89,7 @@ export async function upsertUserProfile(user: AustangelUser): Promise<void> {
     await updateDoc(ref, updateData);
   } else {
     // Document doesn't exist - use setDoc to create it
-    await setDoc(ref, updateData);
+    await setDoc(ref, { id: user.id, ...updateData });
   }
 }
 

@@ -25,6 +25,7 @@ import { Colors } from '@/constants/Colors';
 
 function RootNavigation() {
   const { status, primaryService } = useAuthContext();
+  const colorScheme = useColorScheme() ?? 'light';
   const segments = useSegments();
   const router = useRouter();
 
@@ -85,7 +86,7 @@ function RootNavigation() {
 
   if (status === 'loading') {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors[colorScheme].background }}>
         <ActivityIndicator />
       </View>
     );
@@ -138,7 +139,7 @@ function ThemedApp() {
   return (
     <ThemeProvider value={navigationTheme}>
       <RootNavigation />
-      <StatusBar style="auto" />
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
     </ThemeProvider>
   );
 }

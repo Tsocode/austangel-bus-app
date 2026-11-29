@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 
 import { SchoolRole, TravelRole, UserRole } from '@/models/user';
-import { upsertUserProfile } from '@/services/firestore/users';
+import { beginSignupProfileSetup, upsertUserProfile } from '@/services/firestore/users';
 import { auth } from '@/services/firebase';
 import { useAuthContext } from '@/providers/AuthProvider';
 import { Colors } from '@/constants/Colors';
@@ -134,25 +134,30 @@ export default function AuthLandingScreen() {
         await switchService?.(selectedService);
         router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');
       } else {
-        const { firstName, lastName } = splitName(displayName);
-        const credential = await withTimeout(
-          createUserWithEmailAndPassword(auth, email.trim(), password),
-          'Account creation timed out. Check your connection and make sure Firebase is reachable.'
-        );
-        await withTimeout(upsertUserProfile({
-          id: credential.user.uid,
-          email: credential.user.email ?? email.trim(),
-          role,
-          primaryService: selectedService,
-          schoolRole: selectedService === 'travel' ? undefined : role as SchoolRole,
-          travelRole: selectedService === 'travel' ? role as TravelRole : undefined,
-          firstName,
-          lastName,
-          displayName: displayName || credential.user.email || 'Austangel User',
-          createdAt: Date.now(),
-        }), 'Profile setup timed out. Your account was created, but setup could not finish.', 15_000);
-        await switchService?.(selectedService);
-        router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');
+        const finishProfileSetup = beginSignupProfileSetup();
+        try {
+          const { firstName, lastName } = splitName(displayName);
+          const credential = await withTimeout(
+            createUserWithEmailAndPassword(auth, email.trim(), password),
+            'Account creation timed out. Check your connection and make sure Firebase is reachable.'
+          );
+          await withTimeout(upsertUserProfile({
+            id: credential.user.uid,
+            email: credential.user.email ?? email.trim(),
+            role,
+            primaryService: selectedService,
+            schoolRole: selectedService === 'travel' ? undefined : role as SchoolRole,
+            travelRole: selectedService === 'travel' ? role as TravelRole : undefined,
+            firstName,
+            lastName,
+            displayName: displayName || credential.user.email || 'Austangel User',
+            createdAt: Date.now(),
+          }), 'Profile setup timed out. Your account was created, but setup could not finish.', 15_000);
+          await switchService?.(selectedService);
+          router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');
+        } finally {
+          finishProfileSetup();
+        }
       }
 
     } catch (error) {

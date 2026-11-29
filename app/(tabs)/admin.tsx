@@ -235,9 +235,9 @@ export default function AdminToolsScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.select({ ios: 'padding', android: undefined })}>
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>
-        <SettingsButton />
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>
         <ScrollView contentContainerStyle={[styles.container, { backgroundColor: palette.screenBg }]} keyboardShouldPersistTaps="handled">
+        <SettingsButton style={styles.toolbar} />
         <View style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>
         <View style={styles.headerRow}>
           <View style={styles.headerCopy}>
@@ -445,9 +445,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 24,
     paddingBottom: 32,
-    paddingTop: 88,
+    paddingTop: 20,
     backgroundColor: '#f4f6fb',
   },
+  toolbar: { position: 'relative', top: 0, right: 0, alignSelf: 'flex-end', marginBottom: 12 },
   card: {
     backgroundColor: '#fff',
     borderRadius: 20,

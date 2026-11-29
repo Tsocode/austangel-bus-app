@@ -1,10 +1,9 @@
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { Platform, useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions, type ViewStyle } from 'react-native';
 
 import { HapticTab } from '@/components/HapticTab';
 import { IconSymbol } from '@/components/ui/IconSymbol';
-import TabBarBackground from '@/components/ui/TabBarBackground';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -43,25 +42,24 @@ export default function TabLayout() {
 
   return (
     <Tabs
-      tabBarPosition={isWideWeb ? 'left' : 'bottom'}
-      tabBarVariant={isWideWeb ? 'material' : undefined}
       screenOptions={{
+        tabBarPosition: isWideWeb ? 'left' : 'bottom',
+        tabBarVariant: isWideWeb ? 'material' : 'uikit',
         tabBarActiveTintColor: theme.tint,
         tabBarInactiveTintColor: theme.tabIconDefault,
         tabBarLabelPosition: isWideWeb ? 'beside-icon' : 'below-icon',
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         headerShown: false,
         tabBarButton: HapticTab as any,
-        tabBarBackground: TabBarBackground,
-        tabBarStyle: Platform.select({
+        sceneStyle: { backgroundColor: theme.background },
+        tabBarStyle: Platform.select<ViewStyle>({
           ios: {
-            position: 'absolute',
-            backgroundColor: theme.background,
+            backgroundColor: theme.surface,
             borderTopColor: theme.border,
             paddingTop: 6,
           },
           android: {
-            backgroundColor: theme.background,
+            backgroundColor: theme.surface,
             borderTopColor: theme.border,
             elevation: 10,
           },

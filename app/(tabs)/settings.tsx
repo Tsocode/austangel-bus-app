@@ -14,6 +14,7 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { promoteToAdminSecure } from '@/services/adminPromotion';
 import { auth, functions } from '@/services/firebase';
 import { httpsCallable } from 'firebase/functions';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const APPEARANCE_OPTIONS = [
   { label: 'System', value: 'system' },
@@ -55,8 +56,8 @@ export default function SettingsScreen() {
     textMuted: theme.icon,
     textSubtle: theme.icon,
     segmentBg: theme.surfaceMuted,
-    segmentActive: isDark ? '#2D424B' : '#14232B',
-    toggleTrack: isDark ? '#1f2937' : '#e5e7eb',
+    segmentActive: isDark ? theme.border : theme.text,
+    toggleTrack: isDark ? theme.border : theme.surfaceMuted,
   };
 
   useEffect(() => {
@@ -171,11 +172,17 @@ export default function SettingsScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.select({ ios: 'padding', android: undefined })}>
-      <ScrollView contentContainerStyle={[styles.container, isWideWeb && styles.webContainer, { backgroundColor: palette.screenBg }]} keyboardShouldPersistTaps="handled">
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: palette.screenBg }]}>
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.select({ ios: 'padding', android: undefined })}>
+      <ScrollView
+        style={{ backgroundColor: palette.screenBg }}
+        contentContainerStyle={[styles.container, isWideWeb && styles.webContainer]}
+        automaticallyAdjustContentInsets={false}
+        contentInsetAdjustmentBehavior="never"
+        keyboardShouldPersistTaps="handled">
       <ThemedView style={[styles.hero, { backgroundColor: palette.heroBg }]}>
         <ThemedText type="title">Settings</ThemedText>
-        <ThemedText type="default" style={[styles.subtle, { color: palette.textMuted }]}>
+        <ThemedText type="default" style={{ color: palette.textMuted }}>
           Manage appearance, notifications, and other preferences.
         </ThemedText>
       </ThemedView>
@@ -190,7 +197,7 @@ export default function SettingsScreen() {
                 key={option.value}
                 style={[
                   styles.segment,
-                  isActive ? [styles.segmentActive, { backgroundColor: palette.segmentActive }] : null,
+                  isActive ? { backgroundColor: palette.segmentActive } : null,
                 ]}
                 onPress={() => setPreference(option.value)}
                 accessibilityRole="button"
@@ -200,7 +207,7 @@ export default function SettingsScreen() {
                   style={[
                     styles.segmentText,
                     { color: palette.textSubtle },
-                    isActive ? styles.segmentTextActive : null,
+                    isActive ? { color: isDark ? theme.text : theme.surface } : null,
                   ]}>
                   {option.label}
                 </Text>
@@ -208,7 +215,7 @@ export default function SettingsScreen() {
             );
           })}
         </View>
-        <Text style={[styles.subtle, { color: palette.textSubtle }]}>
+        <Text style={{ color: palette.textSubtle }}>
           Choose light, dark, or follow your device setting.
         </Text>
       </ThemedView>
@@ -223,7 +230,7 @@ export default function SettingsScreen() {
                 key={option.value}
                 style={[
                   styles.segment,
-                  isActive ? [styles.segmentActive, { backgroundColor: palette.segmentActive }] : null,
+                  isActive ? { backgroundColor: palette.segmentActive } : null,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={`Use ${option.label}`}
@@ -233,7 +240,7 @@ export default function SettingsScreen() {
                   style={[
                     styles.segmentText,
                     { color: palette.textSubtle },
-                    isActive ? styles.segmentTextActive : null,
+                    isActive ? { color: isDark ? theme.text : theme.surface } : null,
                   ]}>
                   {option.label}
                 </Text>
@@ -241,7 +248,7 @@ export default function SettingsScreen() {
             );
           })}
         </View>
-        <Text style={[styles.subtle, { color: palette.textSubtle }]}>
+        <Text style={{ color: palette.textSubtle }}>
           Units will apply to ETA and distance displays.
         </Text>
       </ThemedView>
@@ -280,26 +287,26 @@ export default function SettingsScreen() {
             accessibilityState={{ checked: notificationPreferences.weeklySummary, disabled: isLoadingNotificationPreferences || !profile?.id }}
           />
         </View>
-        <Text style={[styles.subtle, { color: palette.textSubtle, fontSize: 12 }]}>
+        <Text style={{ color: palette.textSubtle, fontSize: 12 }}>
           Preferences are saved on this device. Push and weekly summary delivery are not active yet.
         </Text>
       </AccordionSection>
 
       <AccordionSection title="Account" subtitle="Profile, permissions & access" icon="manage-accounts" borderColor={palette.border} backgroundColor={palette.cardBg} textColor={palette.textStrong} mutedColor={palette.textMuted} tintColor={theme.tint}>
-        <Text style={[styles.subtle, { color: palette.textMuted }]}>
+        <Text style={{ color: palette.textMuted }}>
           Email: {profile?.email}
         </Text>
-        <Text style={[styles.subtle, { color: palette.textMuted }]}>
+        <Text style={{ color: palette.textMuted }}>
           Current Role: <Text style={{ fontWeight: '700', color: palette.textStrong }}>{profile?.role}</Text>
         </Text>
         {primaryService === 'school' && (
           <View style={{ marginTop: 12, gap: 10 }}>
-            <Text style={[styles.subtle, { color: palette.textMuted, fontSize: 12 }]}>
+            <Text style={{ color: palette.textMuted, fontSize: 12 }}>
               {profile?.role === 'admin'
                 ? 'Enter the admin code to refresh secure server access.'
                 : 'Have an admin code? Enter it below to request admin access.'}
             </Text>
-            <View style={[styles.adminCodeInput, { borderColor: palette.border, backgroundColor: isDark ? '#1f2937' : '#f9fafb' }]}>
+            <View style={[styles.adminCodeInput, { borderColor: palette.border, backgroundColor: theme.background }]}>
               <TextInput
                 placeholder="Enter admin code"
                 secureTextEntry={!showAdminCode}
@@ -359,7 +366,7 @@ export default function SettingsScreen() {
 
       {__DEV__ ? (
         <AccordionSection title="Developer" subtitle="Diagnostics and development tools" icon="build-circle" borderColor={palette.border} backgroundColor={palette.cardBg} textColor={palette.textStrong} mutedColor={palette.textMuted} tintColor={theme.tint}>
-          <Text style={[styles.subtle, { color: palette.textMuted }]}>
+          <Text style={{ color: palette.textMuted }}>
             Trigger the global error screen to verify it renders correctly.
           </Text>
           <Pressable
@@ -375,41 +382,37 @@ export default function SettingsScreen() {
       ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   container: {
     width: '100%',
     alignSelf: 'center',
     maxWidth: 920,
     padding: 18,
     paddingTop: 24,
+    paddingBottom: 40,
     gap: 14,
   },
   webContainer: { paddingTop: 40, paddingHorizontal: 28, paddingBottom: 48 },
   hero: {
     padding: 20,
     borderRadius: 18,
-    backgroundColor: '#EEF2FF',
     gap: 6,
-  },
-  subtle: {
-    color: '#4B5563',
   },
   card: {
     padding: 14,
     borderRadius: Layout.radius.card,
-    backgroundColor: '#fff',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
     gap: 10,
   },
   segmented: {
     flexDirection: 'row',
     borderRadius: 999,
     padding: 4,
-    backgroundColor: '#F1F5F9',
     gap: 6,
   },
   segment: {
@@ -418,16 +421,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     alignItems: 'center',
   },
-  segmentActive: {
-    backgroundColor: '#111827',
-  },
   segmentText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#475569',
-  },
-  segmentTextActive: {
-    color: '#fff',
   },
   settingRow: {
     flexDirection: 'row',

@@ -25,7 +25,7 @@ export default function TrackScreenWeb() {
   const mapUrl = googleWebKey ? googleMapUrl : osmMapUrl;
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.content}>
         <Text style={[styles.title, { color: colors.text }]}>Bus Location Map</Text>
         <Text style={[styles.description, { color: colors.tabIconDefault }]}>Search a place to view it on the map.</Text>

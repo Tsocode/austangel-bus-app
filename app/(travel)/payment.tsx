@@ -16,6 +16,7 @@ import { TravelTrip } from '@/models/travel-trip';
 import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { Layout } from '@/constants/Layout';
+import { TRAVEL_BOOKING_ENABLED, TRAVEL_BOOKING_PAUSED_MESSAGE } from '@/constants/travelBooking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createTravelPaymentIntent, getTrip, verifyTravelPayment } from '@/services/firebase-travel';
 
@@ -25,6 +26,16 @@ export default function PaymentScreen() {
   const params = useLocalSearchParams<{ tripId?: string }>();
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? 'light'];
+  if (!TRAVEL_BOOKING_ENABLED) {
+    return (
+      <SafeAreaView style={[styles.container, styles.center, { backgroundColor: theme.background }]}>
+        <MaterialIcons name="credit-card-off" size={48} color={theme.icon} />
+        <Text style={[styles.title, { color: theme.text }]}>Payments temporarily unavailable</Text>
+        <Text style={[styles.message, { color: theme.icon }]}>{TRAVEL_BOOKING_PAUSED_MESSAGE}</Text>
+        <Text style={[styles.message, { color: theme.icon }]}>If you have already paid, contact support before cancelling your trip.</Text>
+      </SafeAreaView>
+    );
+  }
   if (!stripePublishableKey) {
     return (
       <SafeAreaView style={[styles.container, styles.center, { backgroundColor: theme.background }]}>
@@ -53,11 +64,7 @@ function PaymentFlow({ tripId }: { tripId: string }) {
 
   useEffect(() => {
     let active = true;
-    if (!tripId) {
-      setErrorMessage('Trip ID is missing. Return to booking and try again.');
-      setLoadingTrip(false);
-      return;
-    }
+    if (!tripId) return;
     getTrip(tripId)
       .then((result) => {
         if (!active) return;
@@ -114,6 +121,10 @@ function PaymentFlow({ tripId }: { tripId: string }) {
       setPaying(false);
     }
   };
+
+  if (!tripId) {
+    return <SafeAreaView style={[styles.container, styles.center, { backgroundColor: theme.background }]}><Text style={[styles.message, { color: theme.text }]}>Trip ID is missing. Return to booking and try again.</Text></SafeAreaView>;
+  }
 
   if (loadingTrip) {
     return <SafeAreaView style={[styles.container, styles.center, { backgroundColor: theme.background }]}><ActivityIndicator color={theme.tint} /></SafeAreaView>;

@@ -3,7 +3,7 @@ import { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useSt
 
 import { AustangelUser, UserRole, ServiceType, SchoolRole, TravelRole } from '@/models/user';
 import { auth } from '@/services/firebase';
-import { getUserProfile, upsertUserProfile } from '@/services/firestore/users';
+import { getUserProfile, upsertUserProfile, waitForSignupProfileSetup } from '@/services/firestore/users';
 
 type AuthStatus = 'idle' | 'loading' | 'authorized' | 'unauthorized';
 const PROFILE_REQUEST_TIMEOUT_MS = 10_000;
@@ -56,12 +56,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadProfile = async (firebaseAccount: FirebaseUser) => {
     setStatus('loading');
+    let profileStage = 'reading the profile';
     try {
+      await waitForSignupProfileSetup();
+      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
       let userProfile = await withTimeout(
         getUserProfile(firebaseAccount.uid),
         'Profile request timed out'
       );
+      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
       if (!userProfile) {
+        profileStage = 'creating the profile';
         const { firstName, lastName } = splitName(firebaseAccount.displayName);
         userProfile = {
           id: firebaseAccount.uid,
@@ -77,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         await withTimeout(upsertUserProfile(userProfile), 'Profile setup timed out');
       }
+      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
 
       const service = preferredService.current ?? userProfile.primaryService ?? 'school';
       const activeProfile = { ...userProfile, primaryService: service };
@@ -89,7 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setStatus('authorized');
     } catch (error) {
-      console.warn('Failed to load profile from Firestore, using fallback profile.', error);
+      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
+      console.warn(`Failed while ${profileStage} in Firestore; using fallback profile.`, error);
       const { firstName, lastName } = splitName(firebaseAccount.displayName);
       const service = preferredService.current ?? 'school';
       const fallbackProfile: AustangelUser = {

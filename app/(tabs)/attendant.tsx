@@ -102,14 +102,14 @@ export default function AttendantScreen() {
   };
 
   if (status === 'loading' || isLoading) {
-    return <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}><ActivityIndicator style={{ marginTop: 40 }} color={theme.tint} /></SafeAreaView>;
+    return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.background }]}><ActivityIndicator style={{ marginTop: 40 }} color={theme.tint} /></SafeAreaView>;
   }
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.select({ ios: 'padding', android: undefined })}>
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
-        <SettingsButton />
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.background }]}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <SettingsButton style={styles.toolbar} />
           <Text style={[styles.heading, { color: theme.text }]}>Attendant Check-ins</Text>
           <Text style={[styles.subtitle, { color: theme.icon }]}>
             {bus ? `${bus.nickname || `Bus ${bus.id.slice(0, 6)}`} · ${activeTrip ? 'Trip active' : 'Waiting for driver'}` : 'An administrator must assign you to a school bus.'}
@@ -157,7 +157,8 @@ export default function AttendantScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  container: { width: '100%', alignSelf: 'center', maxWidth: 1000, flexGrow: 1, paddingHorizontal: Layout.pageGutter, paddingTop: 88, paddingBottom: 36, gap: 14 },
+  container: { width: '100%', alignSelf: 'center', maxWidth: 1000, flexGrow: 1, paddingHorizontal: Layout.pageGutter, paddingTop: 20, paddingBottom: 36, gap: 14 },
+  toolbar: { position: 'relative', top: 0, right: 0, alignSelf: 'flex-end', marginBottom: -2 },
   heading: { fontSize: 23, fontWeight: '700' },
   subtitle: { fontSize: 14, lineHeight: 20 },
   section: { borderWidth: 1, borderRadius: 16, padding: 15, gap: 12 },

@@ -22,7 +22,7 @@ export default function ExploreScreen() {
   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={[styles.content, isWideWeb && styles.webContent]}>
         <SettingsButton style={styles.toolbar} />
         <View style={[styles.hero, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>

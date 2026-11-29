@@ -57,7 +57,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={[styles.content, isWideWeb && styles.webContent]}>
         <SettingsButton style={styles.toolbar} />
         <View style={[styles.hero, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>

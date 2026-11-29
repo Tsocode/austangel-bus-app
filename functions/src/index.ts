@@ -8,6 +8,7 @@ import { setGlobalOptions } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import Stripe from 'stripe';
+import { resolveCancellationPayment } from './travelCancellation';
 
 initializeApp();
 setGlobalOptions({ maxInstances: 10 });
@@ -330,40 +331,29 @@ export const cancelTravelTrip = onCall(
     }
 
     let paymentStatus = trip.paymentStatus ?? 'unpaid';
-    if (paymentStatus === 'paid') {
-      if (typeof trip.paymentIntentId !== 'string') {
-        throw new HttpsError('failed-precondition', 'Payment record is incomplete; support must review this trip.');
-      }
+    if (typeof trip.paymentIntentId === 'string') {
       const secret = stripeSecret.value();
       if (!secret.startsWith('sk_test_') && !secret.startsWith('sk_live_')) {
         throw new HttpsError('failed-precondition', 'Stripe is not configured. Set STRIPE_SECRET_KEY first.');
       }
       const stripe = new Stripe(secret);
-      const intent = await stripe.paymentIntents.retrieve(trip.paymentIntentId);
-      if (intent.metadata.tripId !== tripId || intent.metadata.passengerId !== request.auth.uid) {
-        throw new HttpsError('failed-precondition', 'Payment details do not match this trip.');
+      const result = await resolveCancellationPayment(stripe, trip.paymentIntentId, tripId, request.auth.uid);
+      if ('error' in result) {
+        throw new HttpsError('failed-precondition', result.error);
       }
-      if (intent.status === 'succeeded') {
-        const refund = await stripe.refunds.create(
-          { payment_intent: intent.id },
-          { idempotencyKey: `travel-trip-refund-${tripId}` }
-        );
-        paymentStatus = refund.status === 'succeeded' ? 'refunded' : 'refund_pending';
+      paymentStatus = result.paymentStatus;
+      if (result.refundId) {
         await tripRef.update({
           status: 'cancelled',
           paymentStatus,
-          refundId: refund.id,
+          refundId: result.refundId,
           cancellationReason: reason || 'Cancelled by passenger',
           updatedAt: Date.now(),
         });
         return { success: true, paymentStatus };
       }
-      if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) {
-        await stripe.paymentIntents.cancel(intent.id);
-      } else if (intent.status !== 'canceled') {
-        throw new HttpsError('failed-precondition', 'Payment is processing. Try cancelling again shortly.');
-      }
-      paymentStatus = 'unpaid';
+    } else if (paymentStatus === 'paid') {
+      throw new HttpsError('failed-precondition', 'Payment record is incomplete; support must review this trip.');
     }
     await tripRef.update({
       status: 'cancelled',

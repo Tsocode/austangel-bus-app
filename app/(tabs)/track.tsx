@@ -820,7 +820,7 @@ export default function TrackScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <View style={[styles.mapCard, { borderColor: palette.cardBorder }]}>
             <SkeletonBlock height={260} width="100%" />
@@ -1033,7 +1033,7 @@ export default function TrackScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: palette.screenBg }]}>
       <Modal
         visible={isMapFullscreen}
         animationType="fade"
@@ -1180,13 +1180,13 @@ export default function TrackScreen() {
           </KeyboardAvoidingView>
         </View>
       </Modal>
-      <SettingsButton />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.select({ ios: 'padding', android: undefined })}>
         <ScrollView
           ref={scrollViewRef}
           style={[styles.screen, { backgroundColor: palette.screenBg }]}
-          contentContainerStyle={{ paddingTop: 72, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingTop: 20, paddingBottom: 32 }}
           keyboardShouldPersistTaps="handled">
+        <SettingsButton style={styles.toolbar} />
         <View style={[styles.banner, { backgroundColor: palette.bannerBg }]}>
           <Text style={[styles.bannerText, { color: palette.bannerText }]}>
             {requiresAssignment && !buses.length
@@ -1517,6 +1517,7 @@ function SkeletonBlock({
 }
 
 const styles = StyleSheet.create({
+  toolbar: { position: 'relative', top: 0, right: 0, alignSelf: 'flex-end', marginRight: Layout.pageGutter, marginBottom: 12 },
   safeArea: {
     flex: 1,
     backgroundColor: '#f1f5f9',

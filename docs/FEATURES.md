@@ -14,10 +14,12 @@ School GPS is not a background service. If the driver closes Driver Tools, the a
 
 ## Travel rides
 
-- Passengers can request a ride with pickup/drop-off details and pay through Stripe PaymentSheet.
+- Passengers can obtain a fare quote. New online bookings and payments are paused in the current app until the payment and refund flow is reviewed and tested.
 - The server calculates fares using the admin-configured `travelPricing/current` document and estimates distance from coordinates; no turn-by-turn route or traffic calculation is included.
 - Verified drivers can accept eligible paid trips and share their location while monitoring an active trip.
 - Payment and refund state is handled by Cloud Functions and Stripe. Configure Stripe secrets and test on a development build before using the flow.
+
+The pause is an app-side safeguard controlled by `TRAVEL_BOOKING_ENABLED` in `constants/travelBooking.ts`; it does not disable deployed backend functions or older app versions. Do not enable live payments until the server-side cancellation and payment reconciliation issues are resolved and verified.
 
 Dispatch does not currently provide geographic matching, availability scheduling, or automatic timeout/reassignment. Stripe asynchronous outcomes need webhook reconciliation before production use.
 
