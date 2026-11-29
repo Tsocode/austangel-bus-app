@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
-import { createElement } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +21,22 @@ import {
   GOOGLE_MAPS_WEB_API_KEY,
   USE_GOOGLE_MAPS,
 } from '@/constants/mapProvider';
+import { useAuthContext } from '@/providers/AuthProvider';
+import { Colors } from '@/constants/Colors';
+import { Layout } from '@/constants/Layout';
+import { useColorScheme } from '@/hooks/useColorScheme';
+import { TravelTrip } from '@/models/travel-trip';
+import {
+  acceptTrip,
+  cancelTrip,
+  completeTrip,
+  startTrip,
+  subscribeToAvailableTrips,
+  subscribeToDriverLocation,
+  subscribeToDriverTrips,
+  subscribeToUserTrips,
+  updateDriverLocation,
+} from '@/services/firebase-travel';
 
 let NativeMap: any = null;
 let NativeMarker: any = null;
@@ -41,23 +56,6 @@ if (Platform.OS !== 'web') {
     console.error('Travel map module failed to load:', error);
   }
 }
-
-import { useAuthContext } from '@/providers/AuthProvider';
-import { Colors } from '@/constants/Colors';
-import { Layout } from '@/constants/Layout';
-import { useColorScheme } from '@/hooks/useColorScheme';
-import { TravelTrip } from '@/models/travel-trip';
-import {
-  acceptTrip,
-  cancelTrip,
-  completeTrip,
-  startTrip,
-  subscribeToAvailableTrips,
-  subscribeToDriverLocation,
-  subscribeToDriverTrips,
-  subscribeToUserTrips,
-  updateDriverLocation,
-} from '@/services/firebase-travel';
 
 type LiveLocation = {
   latitude: number;

@@ -1,4 +1,10 @@
-import { cancelTravelTrip } from '../functions/src/index';
+import {
+  cancelTravelTrip,
+  createTravelBooking,
+  createTravelPaymentIntent,
+  quoteTravelFare,
+  verifyTravelPayment,
+} from '../functions/src/index';
 
 const mockGetTrip = jest.fn();
 const mockUpdateTrip = jest.fn();
@@ -28,7 +34,13 @@ jest.mock('firebase-functions/params', () => ({
   defineSecret: jest.fn(() => ({ value: () => 'sk_test_mock' })),
 }), { virtual: true });
 jest.mock('firebase-functions/v2/https', () => ({
-  HttpsError: class HttpsError extends Error {},
+  HttpsError: class HttpsError extends Error {
+    code: string;
+    constructor(code: string, message: string) {
+      super(message);
+      this.code = code;
+    }
+  },
   onCall: (...args: unknown[]) => Object.assign(args[args.length - 1] as object, { run: args[args.length - 1] }),
 }), { virtual: true });
 jest.mock('firebase-functions/v2/firestore', () => ({
@@ -41,6 +53,84 @@ jest.mock('stripe', () => ({
     refunds: { create: mockCreateRefund },
   })),
 }), { virtual: true });
+
+describe('backend travel booking pause', () => {
+  const auth = { uid: 'passenger-1', token: {} };
+  const booking = {
+    pickupLocation: { latitude: 6.5, longitude: 3.3, address: 'Pickup' },
+    dropoffLocation: { latitude: 6.6, longitude: 3.4, address: 'Dropoff' },
+    passengers: 1,
+    serviceClass: 'standard',
+    scheduledTime: Date.now() + 60_000,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rejects new bookings and payment intents before accessing Firestore or Stripe', async () => {
+    await expect(createTravelBooking.run({ auth, data: booking })).rejects.toMatchObject({
+      code: 'failed-precondition',
+      message: expect.stringContaining('temporarily unavailable'),
+    });
+    await expect(createTravelPaymentIntent.run({ auth, data: { tripId: 'trip-1' } })).rejects.toMatchObject({
+      code: 'failed-precondition',
+      message: expect.stringContaining('temporarily unavailable'),
+    });
+    expect(mockGetTrip).not.toHaveBeenCalled();
+    expect(mockRetrieveIntent).not.toHaveBeenCalled();
+    expect(mockCreateRefund).not.toHaveBeenCalled();
+  });
+
+  it('continues to require authentication', async () => {
+    await expect(createTravelBooking.run({ data: booking })).rejects.toMatchObject({ code: 'unauthenticated' });
+    await expect(createTravelPaymentIntent.run({ data: { tripId: 'trip-1' } })).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
+  });
+
+  it('still provides fare quotes and verifies existing payments', async () => {
+    mockGetTrip.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({
+        baseFareCents: 500,
+        perKmCents: 100,
+        minimumFareCents: 500,
+        roadDistanceFactor: 1.2,
+        classMultipliers: { standard: 1 },
+        currency: 'ngn',
+      }),
+    }).mockResolvedValueOnce({
+      exists: true,
+      data: () => ({ passengerId: 'passenger-1', paymentStatus: 'paid' }),
+    });
+
+    await expect(quoteTravelFare.run({ auth, data: booking })).resolves.toMatchObject({ currency: 'ngn' });
+    await expect(verifyTravelPayment.run({ auth, data: { tripId: 'trip-1' } })).resolves.toEqual({ paid: true });
+  });
+
+  it('still verifies an existing successful Stripe payment', async () => {
+    mockGetTrip.mockResolvedValue({
+      exists: true,
+      data: () => ({
+        passengerId: 'passenger-1',
+        paymentStatus: 'unpaid',
+        paymentIntentId: 'pi_test',
+        estimatedCostCents: 500,
+        currency: 'ngn',
+      }),
+    });
+    mockRetrieveIntent.mockResolvedValue({
+      status: 'succeeded',
+      metadata: { tripId: 'trip-1', passengerId: 'passenger-1' },
+      amount: 500,
+      currency: 'ngn',
+    });
+
+    await expect(verifyTravelPayment.run({ auth, data: { tripId: 'trip-1' } })).resolves.toEqual({ paid: true });
+    expect(mockUpdateTrip).toHaveBeenCalledWith(expect.objectContaining({ paymentStatus: 'paid' }));
+  });
+});
 
 describe('travel cancellation callable', () => {
   beforeEach(() => {

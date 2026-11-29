@@ -19,7 +19,7 @@ School GPS is not a background service. If the driver closes Driver Tools, the a
 - Verified drivers can accept eligible paid trips and share their location while monitoring an active trip.
 - Payment and refund state is handled by Cloud Functions and Stripe. Configure Stripe secrets and test on a development build before using the flow.
 
-The pause is an app-side safeguard controlled by `TRAVEL_BOOKING_ENABLED` in `constants/travelBooking.ts`; it does not disable deployed backend functions or older app versions. Do not enable live payments until the server-side cancellation and payment reconciliation issues are resolved and verified.
+The app-side pause is controlled by `TRAVEL_BOOKING_ENABLED` in `constants/travelBooking.ts`. A separate backend pause in `functions/src/index.ts` blocks new bookings and payment intents after those Functions are deployed; fare quotes, payment verification, and cancellation remain available. Neither pause cancels payment intents already issued by Stripe. Review in-flight payments and do not enable live payments until cancellation and payment reconciliation issues are resolved and verified.
 
 Dispatch does not currently provide geographic matching, availability scheduling, or automatic timeout/reassignment. Stripe asynchronous outcomes need webhook reconciliation before production use.
 

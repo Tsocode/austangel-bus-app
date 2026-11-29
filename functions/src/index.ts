@@ -17,6 +17,13 @@ const adminPromotionSecret = defineSecret('ADMIN_PROMOTION_SECRET');
 const stripeSecret = defineSecret('STRIPE_SECRET_KEY');
 const db = getFirestore();
 const realtimeDb = getDatabase();
+const TRAVEL_BOOKING_ENABLED = false;
+
+function requireTravelBookingEnabled(): void {
+  if (!TRAVEL_BOOKING_ENABLED) {
+    throw new HttpsError('failed-precondition', 'Online booking and payments are temporarily unavailable.');
+  }
+}
 
 type Coordinate = { latitude: number; longitude: number; address: string; name?: string };
 type TravelBookingInput = {
@@ -200,6 +207,7 @@ export const quoteTravelFare = onCall(async (request) => {
 /** Creates a server-priced trip. Client-supplied fares are never trusted. */
 export const createTravelBooking = onCall(async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to book a trip.');
+  requireTravelBookingEnabled();
   const userSnapshot = await db.doc(`users/${request.auth.uid}`).get();
   if (!isTravelPassengerProfile(userSnapshot.data())) {
     throw new HttpsError('permission-denied', 'A travel passenger profile is required to book a trip.');
@@ -236,6 +244,7 @@ export const createTravelPaymentIntent = onCall(
   { secrets: [stripeSecret] },
   async (request) => {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before paying.');
+    requireTravelBookingEnabled();
     const tripId = request.data?.tripId;
     if (typeof tripId !== 'string' || tripId.length < 1 || tripId.length > 128) {
       throw new HttpsError('invalid-argument', 'A valid trip ID is required.');

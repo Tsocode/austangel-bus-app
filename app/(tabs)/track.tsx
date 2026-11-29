@@ -1,5 +1,4 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { Linking, Platform, Share } from 'react-native';
 import * as Location from 'expo-location';
 import { get, ref, set, update } from 'firebase/database';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,57 +16,10 @@ import {
   View,
   ViewStyle,
   KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Share,
 } from 'react-native';
-
-// ============================================================================
-// CAREFUL: Conditionally load react-native-maps for native only (not web)
-// ============================================================================
-// On web, MapView will be null and the component won't render maps
-// Use try-catch because Metro tries to resolve react-native-maps even with
-// Platform checks, and on web it will fail to load native internals
-const shouldLoadMaps = Platform.OS !== 'web';
-
-type MapViewInstance = any;
-type LatLngCoord = any;
-type MarkerType = any;
-type MarkerAnimatedType = any;
-type PolylineType = any;
-type AnimatedRegionType = any;
-
-let MapView: any = null;
-let AnimatedRegion: any = null;
-let LatLng: any = null;
-let Marker: any = null;
-let MarkerAnimated: any = null;
-let Polyline: any = null;
-let GoogleMapsProvider: any = null;
-let FreeMap: any = null;
-
-if (shouldLoadMaps && process.env.EXPO_PUBLIC_MAPS_PROVIDER === 'google') {
-  try {
-    // eslint-disable-next-line global-require
-    const mapsModule = require('react-native-maps');
-    MapView = mapsModule.default;
-    AnimatedRegion = mapsModule.AnimatedRegion;
-    LatLng = mapsModule.LatLng;
-    Marker = mapsModule.Marker;
-    MarkerAnimated = mapsModule.MarkerAnimated;
-    Polyline = mapsModule.Polyline;
-    GoogleMapsProvider = mapsModule.PROVIDER_GOOGLE;
-  } catch (e) {
-    console.warn('Failed to load react-native-maps (this is OK on web):', e);
-    // On web, these will stay as null, and we just won't render the map
-    MapView = null;
-  }
-}
-if (shouldLoadMaps && process.env.EXPO_PUBLIC_MAPS_PROVIDER !== 'google') {
-  try {
-    // eslint-disable-next-line global-require
-    FreeMap = require('@/components/maps/FreeMap').default;
-  } catch (e) {
-    console.warn('Could not load the native free map renderer:', e);
-  }
-}
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SettingsButton } from '@/components/ui/SettingsButton';
@@ -87,9 +39,50 @@ import { Route, RouteStop } from '@/models/route';
 import { useAuthContext } from '@/providers/AuthProvider';
 import { getBus, listBuses, listBusesForParent, listBusesForSchoolStaff, updateBusDriver } from '@/services/firestore/buses';
 import { getRoute } from '@/services/firestore/routes';
-import { LiveLocation, subscribeToLiveLocation, updateLiveLocation } from '@/services/realtime/locations';
+import { LiveLocation, subscribeToLiveLocation } from '@/services/realtime/locations';
 import { realtimeDb } from '@/services/firebase';
 
+// ============================================================================
+// CAREFUL: Conditionally load react-native-maps for native only (not web)
+// ============================================================================
+// On web, MapView will be null and the component won't render maps
+// Use try-catch because Metro tries to resolve react-native-maps even with
+// Platform checks, and on web it will fail to load native internals
+const shouldLoadMaps = Platform.OS !== 'web';
+
+type MapViewInstance = any;
+type LatLngCoord = any;
+
+let MapView: any = null;
+let AnimatedRegion: any = null;
+let Marker: any = null;
+let MarkerAnimated: any = null;
+let Polyline: any = null;
+let GoogleMapsProvider: any = null;
+let FreeMap: any = null;
+
+if (shouldLoadMaps && process.env.EXPO_PUBLIC_MAPS_PROVIDER === 'google') {
+  try {
+    const mapsModule = require('react-native-maps');
+    MapView = mapsModule.default;
+    AnimatedRegion = mapsModule.AnimatedRegion;
+    Marker = mapsModule.Marker;
+    MarkerAnimated = mapsModule.MarkerAnimated;
+    Polyline = mapsModule.Polyline;
+    GoogleMapsProvider = mapsModule.PROVIDER_GOOGLE;
+  } catch (e) {
+    console.warn('Failed to load react-native-maps (this is OK on web):', e);
+    // On web, these will stay as null, and we just won't render the map
+    MapView = null;
+  }
+}
+if (shouldLoadMaps && process.env.EXPO_PUBLIC_MAPS_PROVIDER !== 'google') {
+  try {
+    FreeMap = require('@/components/maps/FreeMap').default;
+  } catch (e) {
+    console.warn('Could not load the native free map renderer:', e);
+  }
+}
 type Coordinate = { latitude: number; longitude: number };
 
 const calculateHeading = (from: Coordinate, to: Coordinate): number => {
