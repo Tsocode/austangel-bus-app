@@ -2,6 +2,7 @@ import { getDoc, setDoc, updateDoc } from 'firebase/firestore';
 
 import {
   beginSignupProfileSetup,
+  updateUserPrimaryService,
   upsertUserProfile,
   waitForSignupProfileSetup,
 } from '@/services/firestore/users';
@@ -49,5 +50,14 @@ describe('user profile setup', () => {
     finish();
     await waiting;
     expect(completed).toBe(true);
+  });
+
+  it('updates the service without rewriting protected profile fields', async () => {
+    await updateUserPrimaryService('user-1', 'travel');
+    expect(updateDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      { primaryService: 'travel', updatedAt: expect.any(Number) }
+    );
+    expect(getDoc).not.toHaveBeenCalled();
   });
 });

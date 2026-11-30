@@ -553,8 +553,9 @@ async function syncRealtimeBusAssignment(busId: string): Promise<Record<string, 
   const bus = await db.doc(`buses/${busId}`).get();
   const busData = bus.data();
   const assignment = getBusAssignment(busData);
+  // Returning the current value forces a server comparison even when the SDK's cache is empty.
   await assignmentRef.transaction((current) =>
-    current?.revision === revision ? { ...assignment, revision } : undefined
+    current?.revision === revision ? { ...assignment, revision } : current
   );
   return busData;
 }
@@ -610,7 +611,7 @@ async function syncParentBusAccess(parentId: string): Promise<void> {
     );
   }
   await accessRef.transaction((current) =>
-    current?.revision === revision ? { revision, buses } : undefined
+    current?.revision === revision ? { revision, buses } : current
   );
 }
 
@@ -734,18 +735,16 @@ export const rebuildRealtimeAccessMaps = onCall(async (request) => {
 
   const buses = await db.collection('buses').get();
   await Promise.all(buses.docs.map(async (bus) => {
-    const busData = bus.data();
-    if (typeof busData.assignedDriver === 'string') {
-      const migratedDriverId = typeof busData.driverId === 'string'
-        ? busData.driverId
-        : busData.assignedDriver;
-      await bus.ref.update({
-        driverId: migratedDriverId,
-        assignedDriver: FieldValue.delete(),
-      });
-      busData.driverId = migratedDriverId;
-      delete busData.assignedDriver;
-    }
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(bus.ref);
+      const data = current.data();
+      if (data && typeof data.assignedDriver === 'string') {
+        transaction.update(bus.ref, {
+          driverId: typeof data.driverId === 'string' ? data.driverId : data.assignedDriver,
+          assignedDriver: FieldValue.delete(),
+        });
+      }
+    });
     await syncRealtimeBusAssignment(bus.id);
     await syncBusParentIds(bus.id);
   }));

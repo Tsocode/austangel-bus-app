@@ -63,6 +63,8 @@ type LiveLocation = {
   timestamp?: number;
 };
 
+const EMPTY_TRIPS: TravelTrip[] = [];
+
 export default function MonitorTripScreen() {
   const router = useRouter();
   const colorScheme = useColorScheme();
@@ -72,52 +74,66 @@ export default function MonitorTripScreen() {
   const isTravelDriver = profile?.travelRole === 'driver' ||
     (profile?.role === 'driver' && profile?.primaryService === 'travel');
 
-  const [myTrips, setMyTrips] = useState<TravelTrip[]>([]);
-  const [availableTrips, setAvailableTrips] = useState<TravelTrip[]>([]);
+  const [tripState, setTripState] = useState<{
+    key: string;
+    assigned?: TravelTrip[];
+    available?: TravelTrip[];
+    error?: string;
+  } | null>(null);
   const [locations, setLocations] = useState<Record<string, LiveLocation | null>>({});
-  const [loading, setLoading] = useState(true);
   const [busyTripId, setBusyTripId] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [destinationQuery, setDestinationQuery] = useState('');
   const [destination, setDestination] = useState<PlaceResult | null>(null);
   const [followLiveMap, setFollowLiveMap] = useState(true);
   const mapRef = useRef<any>(null);
+  const subscriptionKey = uid ? JSON.stringify([uid, isTravelDriver]) : null;
+  const currentTrips = tripState?.key === subscriptionKey ? tripState : null;
+  const myTrips = currentTrips?.assigned ?? EMPTY_TRIPS;
+  const availableTrips = currentTrips?.available ?? EMPTY_TRIPS;
+  const loadError = currentTrips?.error ?? null;
+  const loading = !!uid && !loadError &&
+    (!currentTrips?.assigned || (isTravelDriver && !currentTrips.available));
 
   useEffect(() => {
-    if (!uid) {
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setLoadError(null);
+    if (!uid || !subscriptionKey) return;
+    let active = true;
     const handleError = (error: Error) => {
+      if (!active) return;
       console.error('Unable to load travel trips:', error);
-      setLoadError(error.message || 'Could not load trips.');
-      setLoading(false);
+      setTripState((current) => ({
+        ...(current?.key === subscriptionKey ? current : { key: subscriptionKey }),
+        error: error.message || 'Could not load trips.',
+      }));
     };
 
     if (isTravelDriver) {
       const assignedUnsubscribe = subscribeToDriverTrips(uid, (trips) => {
-        setMyTrips(trips);
-        setLoading(false);
+        if (active) setTripState((current) => ({
+          ...(current?.key === subscriptionKey ? current : { key: subscriptionKey }),
+          assigned: trips,
+        }));
       }, handleError);
       const availableUnsubscribe = subscribeToAvailableTrips((trips) => {
-        setAvailableTrips(trips.filter((trip) => !trip.driverId));
-        setLoading(false);
+        if (active) setTripState((current) => ({
+          ...(current?.key === subscriptionKey ? current : { key: subscriptionKey }),
+          available: trips.filter((trip) => !trip.driverId),
+        }));
       }, handleError);
       return () => {
+        active = false;
         assignedUnsubscribe();
         availableUnsubscribe();
       };
     }
 
-    setAvailableTrips([]);
-    return subscribeToUserTrips(uid, (trips) => {
-      setMyTrips(trips);
-      setLoading(false);
+    const unsubscribe = subscribeToUserTrips(uid, (trips) => {
+      if (active) setTripState({ key: subscriptionKey, assigned: trips });
     }, handleError);
-  }, [uid, isTravelDriver]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [uid, isTravelDriver, subscriptionKey]);
 
   const trackableTrips = useMemo(
     () => myTrips.filter((trip) => trip.driverId && ['accepted', 'in_progress'].includes(trip.status)),
@@ -141,9 +157,10 @@ export default function MonitorTripScreen() {
   const activeDriverTrip = isTravelDriver
     ? myTrips.find((trip) => trip.status === 'in_progress')
     : undefined;
+  const activeDriverTripId = activeDriverTrip?.id;
 
   useEffect(() => {
-    if (!uid || !activeDriverTrip || Platform.OS === 'web') return;
+    if (!uid || !activeDriverTripId || Platform.OS === 'web') return;
 
     let active = true;
     let locationSubscription: Location.LocationSubscription | null = null;
@@ -151,25 +168,29 @@ export default function MonitorTripScreen() {
     const beginLocationUpdates = async () => {
       try {
         const permission = await Location.requestForegroundPermissionsAsync();
+        if (!active) return;
         if (!permission.granted) {
           Alert.alert('Location permission needed', 'Allow location access to share your trip location with the passenger.');
           return;
         }
-        if (!active) return;
-        locationSubscription = await Location.watchPositionAsync(
+        const subscription = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 10 },
           (position) => {
+            if (!active) return;
             void updateDriverLocation(uid, {
               latitude: position.coords.latitude,
               longitude: position.coords.longitude,
               speed: position.coords.speed ?? undefined,
               bearing: position.coords.heading ?? undefined,
               accuracy: position.coords.accuracy ?? undefined,
-              tripId: activeDriverTrip.id,
+              tripId: activeDriverTripId,
             }).catch((error) => console.error('Failed to publish travel driver location:', error));
           }
         );
+        if (active) locationSubscription = subscription;
+        else subscription.remove();
       } catch (error) {
+        if (!active) return;
         console.error('Could not start travel location tracking:', error);
         Alert.alert('Location unavailable', 'The driver location could not be started. Check location services and try again.');
       }
@@ -180,7 +201,7 @@ export default function MonitorTripScreen() {
       active = false;
       locationSubscription?.remove();
     };
-  }, [uid, activeDriverTrip?.id, activeDriverTrip?.status]);
+  }, [uid, activeDriverTripId]);
 
   const performAction = async (trip: TravelTrip, action: 'accept' | 'start' | 'complete' | 'cancel') => {
     if (!uid || busyTripId) return;
@@ -267,6 +288,8 @@ export default function MonitorTripScreen() {
   const allTrips = myTrips;
   const visibleMapTrip = trackableTrips[0];
   const vehicleLocation = visibleMapTrip ? locations[visibleMapTrip.id] : null;
+  const vehicleLatitude = vehicleLocation?.latitude;
+  const vehicleLongitude = vehicleLocation?.longitude;
   const mapDestination = destination ?? (visibleMapTrip?.dropoffLocation ? {
     latitude: visibleMapTrip.dropoffLocation.latitude,
     longitude: visibleMapTrip.dropoffLocation.longitude,
@@ -280,11 +303,11 @@ export default function MonitorTripScreen() {
     ? `https://www.google.com/maps/embed/v1/place?key=${encodeURIComponent(googleWebKey)}&q=${encodeURIComponent(`${webMapCenter.latitude},${webMapCenter.longitude}`)}`
     : `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(webMapBox)}&layer=mapnik&marker=${webMapCenter.latitude},${webMapCenter.longitude}`;
   useEffect(() => {
-    if (followLiveMap && vehicleLocation && mapRef.current) {
-      mapRef.current.animateToRegion({ latitude: vehicleLocation.latitude, longitude: vehicleLocation.longitude,
+    if (followLiveMap && vehicleLatitude !== undefined && vehicleLongitude !== undefined && mapRef.current) {
+      mapRef.current.animateToRegion({ latitude: vehicleLatitude, longitude: vehicleLongitude,
         latitudeDelta: 0.04, longitudeDelta: 0.04 }, 350);
     }
-  }, [vehicleLocation?.latitude, vehicleLocation?.longitude, followLiveMap]);
+  }, [vehicleLatitude, vehicleLongitude, followLiveMap]);
   const selectDestination = (place: PlaceResult) => {
     setDestination(place);
     setDestinationQuery(place.address);
@@ -374,12 +397,12 @@ export default function MonitorTripScreen() {
           <Text style={[styles.sectionTitle, { color: theme.text }]}>Available requests</Text>
           {availableTrips.length
             ? availableTrips.map((trip) => renderTrip(trip, true))
-            : <Text style={[styles.emptyText, { color: theme.icon }]}>No available requests right now.</Text>}
+            : !loadError ? <Text style={[styles.emptyText, { color: theme.icon }]}>No available requests right now.</Text> : null}
         </>
       )}
 
       {!loading && <Text style={[styles.sectionTitle, { color: theme.text }]}>{isTravelDriver ? 'Your accepted trips' : 'Trip history'}</Text>}
-      {!loading && !allTrips.length ? (
+      {!loading && !loadError && !allTrips.length ? (
         <View style={styles.emptyState}>
           <MaterialIcons name="directions-car" size={54} color={theme.icon} />
           <Text style={[styles.emptyTitle, { color: theme.text }]}>No trips yet</Text>

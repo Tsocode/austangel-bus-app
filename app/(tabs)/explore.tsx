@@ -12,7 +12,7 @@ const STEPS: { number: string; title: string; description: string; icon: keyof t
   { number: '02', title: 'Set up buses and routes', description: 'Admins create bus records, assign staff, and connect routes with stops so every trip has the right context.', icon: 'alt-route' },
   { number: '03', title: 'Start a trip', description: 'Drivers start a school trip to share foreground GPS. Families can then follow the bus in real time.', icon: 'my-location' },
   { number: '04', title: 'Record check-ins', description: 'Attendants record when students board and leave, creating a clear trip timeline for the school.', icon: 'fact-check' },
-  { number: '05', title: 'Keep families informed', description: 'Trip updates and delay information help families know what is happening during the journey.', icon: 'notifications-active' },
+  { number: '05', title: 'Check the live map', description: 'Families can check the latest available bus location. Automatic delay notifications are not available.', icon: 'location-on' },
 ];
 
 export default function ExploreScreen() {

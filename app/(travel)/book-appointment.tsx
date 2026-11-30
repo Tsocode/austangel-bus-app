@@ -22,6 +22,8 @@ import { createTripRequest, quoteTravelFare } from '@/services/firebase-travel';
 import { LocationAutocomplete, PlaceResult } from '@/components/LocationAutocomplete';
 import { Layout } from '@/constants/Layout';
 import { TRAVEL_BOOKING_ENABLED, TRAVEL_BOOKING_PAUSED_MESSAGE } from '@/constants/travelBooking';
+import { useDistanceUnit } from '@/providers/UnitProvider';
+import { formatDistance } from '@/utils/units';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const rideClasses: { id: TravelServiceClass; name: string; detail: string }[] = [
@@ -32,6 +34,7 @@ const rideClasses: { id: TravelServiceClass; name: string; detail: string }[] = 
 
 export default function BookAppointmentScreen() {
   const router = useRouter();
+  const { unit } = useDistanceUnit();
   const theme = useTheme();
   const primaryColor = typeof theme.colors.primary === 'string' ? theme.colors.primary : '#0a7ea4';
   const { width } = useWindowDimensions();
@@ -185,7 +188,7 @@ export default function BookAppointmentScreen() {
                 {quote ? formatFare(quote) : 'Calculate to see price'}
               </Text>
               {quote ? <Text style={[styles.quoteDistance, { color: theme.colors.text }]}>
-                Estimated route: {quote.estimatedRoadKm.toFixed(1)} km
+                Estimated route: {formatDistance(quote.estimatedRoadKm * 1000, unit)}
               </Text> : null}
             </View>
             <TouchableOpacity style={[styles.quoteButton, { backgroundColor: primaryColor }]} onPress={handleQuote} disabled={loadingQuote || submitting}>

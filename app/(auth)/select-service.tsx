@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 
@@ -9,6 +9,7 @@ import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { ServiceType } from '@/models/user';
 import { useAuthContext } from '@/providers/AuthProvider';
+import { TRAVEL_BOOKING_ENABLED } from '@/constants/travelBooking';
 
 const SERVICES: { id: ServiceType; title: string; description: string; icon: 'directions-bus' | 'directions-car'; iconColor: string }[] = [
   {
@@ -21,7 +22,9 @@ const SERVICES: { id: ServiceType; title: string; description: string; icon: 'di
   {
     id: 'travel',
     title: 'Travel & rides',
-    description: 'Book rides, follow trips, and manage your transportation needs.',
+    description: TRAVEL_BOOKING_ENABLED
+      ? 'Book rides, follow trips, and manage your transportation needs.'
+      : 'View existing trips. Online booking is temporarily unavailable.',
     icon: 'directions-car',
     iconColor: '#188B63',
   },
@@ -48,6 +51,7 @@ export default function SelectServiceScreen() {
       }
     } catch (error) {
       console.error('Failed to switch service:', error);
+      Alert.alert('Could not switch service', 'Check your connection and try again.');
       setLoading(false);
     }
   };

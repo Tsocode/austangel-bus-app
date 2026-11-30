@@ -19,7 +19,6 @@ export default function ParallaxScrollView({
   const colorScheme = useColorScheme() ?? "light";
   const bottom = useBottomTabOverflow();
 
-  // On web, use a simple ScrollView without animations
   if (Platform.OS === "web") {
     return (
       <ThemedView style={styles.container}>
@@ -42,7 +41,19 @@ export default function ParallaxScrollView({
     );
   }
 
-  // On native (iOS/Android), use Reanimated for smooth parallax animations
+  return (
+    <NativeParallaxScrollView bottom={bottom} backgroundColor={headerBackgroundColor[colorScheme]} headerImage={headerImage}>
+      {children}
+    </NativeParallaxScrollView>
+  );
+}
+
+function NativeParallaxScrollView({
+  children,
+  headerImage,
+  backgroundColor,
+  bottom,
+}: PropsWithChildren<{ headerImage: ReactElement; backgroundColor: string; bottom: number }>) {
   const Animated = require("react-native-reanimated").default;
   const { interpolate, useAnimatedRef, useAnimatedStyle, useScrollViewOffset } = require("react-native-reanimated");
 
@@ -77,7 +88,7 @@ export default function ParallaxScrollView({
             styles.header,
             headerAnimatedStyle,
             {
-              backgroundColor: headerBackgroundColor[colorScheme],
+              backgroundColor,
             },
           ]}>
           {headerImage}

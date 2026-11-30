@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,7 +16,7 @@ export default function PaymentSuccessScreen() {
   const tripId = typeof params.tripId === 'string' ? params.tripId : '';
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? 'light'];
-  const scale = useRef(new Animated.Value(0)).current;
+  const [scale] = useState(() => new Animated.Value(0));
   const [trip, setTrip] = useState<TravelTrip | null>(null);
   const [loading, setLoading] = useState(true);
 

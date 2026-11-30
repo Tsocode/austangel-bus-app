@@ -12,6 +12,7 @@ import { SettingsButton } from '@/components/ui/SettingsButton';
 import { Bus } from '@/models/bus';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
+import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
 import { getBus, listBusesForSchoolStaff } from '@/services/firestore/buses';
 import {
   BusRosterStudent,
@@ -33,10 +34,10 @@ export default function DriverToolsScreen() {
   const [bus, setBus] = useState<Bus | null>(null);
   const [roster, setRoster] = useState<BusRosterStudent[]>([]);
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
-  const [checkins, setCheckins] = useState<Checkin[]>([]);
+  const [checkinState, setCheckinState] = useState<{ tripId: string; items: Checkin[] } | null>(null);
   const [location, setLocation] = useState<Coordinate | null>(null);
   const [locationStatus, setLocationStatus] = useState('Location is shared while a school trip is active.');
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadedAssignment, setLoadedAssignment] = useState<string | null>(null);
   const [isSavingCheckin, setIsSavingCheckin] = useState(false);
   const [note, setNote] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -44,20 +45,21 @@ export default function DriverToolsScreen() {
 
   const staffId = profile?.id;
   const assignedBusId = profile?.assignedBusId;
+  const assignmentKey = JSON.stringify([staffId, assignedBusId]);
+  const isLoading = loadedAssignment !== assignmentKey;
+  const activeTripId = activeTrip?.id;
+  const currentBusId = bus?.id;
   const isDriver = role === 'driver';
   const isAttendant = role === 'attendant';
   const assignedBus = useMemo(() => bus, [bus]);
   const isTripActive = activeTrip?.status === 'in_progress';
   const latestStatusByStudent = useMemo(() => {
-    const latest = new Map<string, Checkin>();
-    for (const checkin of [...checkins].sort((a, b) => a.timestamp - b.timestamp)) latest.set(checkin.childId, checkin);
-    return latest;
-  }, [checkins]);
+    const checkins = checkinState && activeTripId === checkinState.tripId ? checkinState.items : [];
+    return latestSchoolCheckins(checkins);
+  }, [activeTripId, checkinState]);
 
   useEffect(() => {
     let alive = true;
-    setIsLoading(true);
-    setErrorMessage(null);
     const resolveBus = async () => {
       if (staffId) {
         if (assignedBusId) {
@@ -78,50 +80,64 @@ export default function DriverToolsScreen() {
     let stopTrips: (() => void) | undefined;
     resolveBus().then((nextBus) => {
       if (!alive) return;
+      setErrorMessage(null);
       setBus(nextBus);
+      setRoster([]);
+      setActiveTrip(null);
       if (!nextBus) {
         setRoster([]);
         setActiveTrip(null);
         return;
       }
-      stopRoster = subscribeToBusRoster(nextBus.id, setRoster, (error) => {
+      stopRoster = subscribeToBusRoster(nextBus.id, (students) => {
+        if (alive) setRoster(students);
+      }, (error) => {
         if (alive) setErrorMessage(`Could not load this bus roster: ${error.message}`);
       });
       stopTrips = subscribeToBusTrips(nextBus.id, (trips) => {
+        if (!alive) return;
         const current = trips.sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))[0] ?? null;
         setActiveTrip(current);
       }, (error) => {
         if (alive) setErrorMessage(`Could not load school trips: ${error.message}`);
       });
     }).catch((error: unknown) => {
-      if (alive) setErrorMessage(error instanceof Error ? error.message : 'Could not load the assigned bus.');
-    }).finally(() => { if (alive) setIsLoading(false); });
+      if (alive) {
+        setBus(null);
+        setRoster([]);
+        setActiveTrip(null);
+        setErrorMessage(error instanceof Error ? error.message : 'Could not load the assigned bus.');
+      }
+    }).finally(() => { if (alive) setLoadedAssignment(assignmentKey); });
 
     return () => {
       alive = false;
       stopRoster?.();
       stopTrips?.();
     };
-  }, [assignedBusId, staffId]);
+  }, [assignedBusId, assignmentKey, staffId]);
 
   useEffect(() => {
-    if (!activeTrip?.id) {
-      setCheckins([]);
-      return;
-    }
-    return subscribeToTripCheckins(activeTrip.id, setCheckins, (error) => {
-      setErrorMessage(`Could not load trip check-ins: ${error.message}`);
+    const tripId = activeTrip?.id;
+    if (!tripId) return;
+    let active = true;
+    const unsubscribe = subscribeToTripCheckins(tripId, (items) => {
+      if (active) setCheckinState({ tripId, items });
+    }, (error) => {
+      if (active) setErrorMessage(`Could not load trip check-ins: ${error.message}`);
     });
+    return () => { active = false; unsubscribe(); };
   }, [activeTrip?.id]);
 
   useEffect(() => {
-    if (!isDriver || !activeTrip || !assignedBus || !staffId) return;
+    if (isLoading || !isDriver || !activeTripId || !currentBusId || !staffId) return;
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
 
     const startGpsWatch = async () => {
       try {
         const permission = await Location.requestForegroundPermissionsAsync();
+        if (cancelled) return;
         if (!permission.granted) {
           setLocationStatus('Location permission is required to broadcast the bus GPS.');
           return;
@@ -129,10 +145,11 @@ export default function DriverToolsScreen() {
         const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
         if (cancelled) return;
         const publish = (coords: Location.LocationObjectCoords) => {
+          if (cancelled) return;
           const next = { latitude: coords.latitude, longitude: coords.longitude };
           setLocation(next);
           setLocationStatus(`GPS active · ${new Date().toLocaleTimeString()}`);
-          void updateLiveLocation(assignedBus.id, {
+          void updateLiveLocation(currentBusId, {
             ...next,
             ...(coords.heading == null || coords.heading < 0 || coords.heading > 360 ? {} : { heading: coords.heading }),
             ...(coords.speed == null ? {} : { speed: Math.max(0, coords.speed * 3.6) }),
@@ -150,6 +167,7 @@ export default function DriverToolsScreen() {
         if (cancelled) subscription.remove();
         else locationSubscription.current = subscription;
       } catch (error) {
+        if (cancelled) return;
         console.error('School bus GPS watch failed:', error);
         setLocationStatus('Could not start GPS. Check that location services are enabled.');
       }
@@ -160,7 +178,7 @@ export default function DriverToolsScreen() {
       subscription?.remove();
       if (locationSubscription.current === subscription) locationSubscription.current = null;
     };
-  }, [isDriver, activeTrip?.id, assignedBus?.id, staffId]);
+  }, [isLoading, isDriver, activeTripId, currentBusId, staffId]);
 
   const handleTripToggle = async () => {
     if (!staffId || !assignedBus) {
@@ -248,7 +266,7 @@ export default function DriverToolsScreen() {
                 </Text>
                 {roster.length === 0 ? <Text style={[styles.sectionHint, { color: theme.icon }]}>No students are assigned to this bus. Assign each student a defaultBusId under their parent account.</Text> : null}
                 {roster.map((student) => {
-                  const lastCheckin = latestStatusByStudent.get(student.id);
+                  const lastCheckin = latestStatusByStudent.get(schoolStudentKey(student.parentId, student.id));
                   const statusLabel = !lastCheckin ? 'Expected' : lastCheckin.type === 'boarded' ? 'On bus' : 'Dropped off';
                   return <View key={`${student.parentId}/${student.id}`} style={[styles.studentRow, { borderBottomColor: theme.border }]}>
                     <View style={styles.studentDetails}>

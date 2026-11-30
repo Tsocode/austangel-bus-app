@@ -1,15 +1,13 @@
 import { useRouter } from 'expo-router';
-import { signOut } from 'firebase/auth';
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SettingsButton } from '@/components/ui/SettingsButton';
+import { SignOutButton } from '@/components/ui/SignOutButton';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useAuthContext } from '@/providers/AuthProvider';
-import { auth } from '@/services/firebase';
 import { formatRoleLabel, formatUserName } from '@/utils/user';
 
 type HomeAction = { title: string; detail: string; route: string };
@@ -40,21 +38,7 @@ export default function HomeScreen() {
   const theme = Colors[colorScheme];
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;
-  const [isSigningOut, setIsSigningOut] = useState(false);
   const actions = ACTIONS_BY_ROLE[role ?? 'parent'] ?? ACTIONS_BY_ROLE.parent;
-
-  const handleSignOut = async () => {
-    if (isSigningOut) return;
-    setIsSigningOut(true);
-    try {
-      await signOut(auth);
-      router.replace('/(auth)/login');
-    } catch (error) {
-      Alert.alert('Could not sign out', error instanceof Error ? error.message : 'Please try again.');
-    } finally {
-      setIsSigningOut(false);
-    }
-  };
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.background }]}>
@@ -89,13 +73,7 @@ export default function HomeScreen() {
         ))}
         </View>
 
-        <Pressable
-          onPress={handleSignOut}
-          disabled={isSigningOut}
-          accessibilityRole="button"
-          style={[styles.signOut, { borderColor: colorScheme === 'dark' ? '#7f1d1d' : '#fecaca' }]}>
-          {isSigningOut ? <ActivityIndicator color="#dc2626" /> : <Text style={styles.signOutText}>Sign out</Text>}
-        </Pressable>
+        <SignOutButton />
       </ScrollView>
     </SafeAreaView>
   );
@@ -119,6 +97,4 @@ const styles = StyleSheet.create({
   actionDetail: { fontSize: 13, lineHeight: 19 },
   arrow: { fontSize: 28, marginLeft: 14 },
   pressed: { opacity: 0.75 },
-  signOut: { marginTop: 18, minHeight: 48, borderWidth: 1, borderRadius: Layout.radius.control, alignItems: 'center', justifyContent: 'center' },
-  signOutText: { color: '#dc2626', fontSize: 15, fontWeight: '700' },
 });

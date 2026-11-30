@@ -129,10 +129,8 @@ export default function AuthLandingScreen() {
           signInWithEmailAndPassword(auth, email.trim(), password),
           'Sign-in timed out. Check your connection and make sure Firebase is reachable.'
         );
-        // Profile loading and service saving happen in AuthProvider; they must
-        // not hold this screen open after Firebase Authentication succeeds.
+        // Root navigation opens the dashboard after the profile is loaded.
         await switchService?.(selectedService);
-        router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');
       } else {
         const finishProfileSetup = beginSignupProfileSetup();
         try {
@@ -154,7 +152,6 @@ export default function AuthLandingScreen() {
             createdAt: Date.now(),
           }), 'Profile setup timed out. Your account was created, but setup could not finish.', 15_000);
           await switchService?.(selectedService);
-          router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');
         } finally {
           finishProfileSetup();
         }

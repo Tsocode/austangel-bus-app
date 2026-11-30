@@ -1,6 +1,6 @@
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 
-import { AustangelUser } from '@/models/user';
+import { AustangelUser, ServiceType } from '@/models/user';
 import { db } from '@/services/firebase';
 
 const USERS_COLLECTION = 'users';
@@ -97,6 +97,13 @@ export async function updateUserDisplayName(uid: string, displayName: string): P
   const ref = doc(db, USERS_COLLECTION, uid);
   await updateDoc(ref, {
     displayName,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function updateUserPrimaryService(uid: string, primaryService: ServiceType): Promise<void> {
+  await updateDoc(doc(db, USERS_COLLECTION, uid), {
+    primaryService,
     updatedAt: Date.now(),
   });
 }

@@ -1,7 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Location from 'expo-location';
-import { get, ref, set, update } from 'firebase/database';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,9 +15,7 @@ import {
   View,
   ViewStyle,
   KeyboardAvoidingView,
-  Linking,
   Platform,
-  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -32,15 +29,16 @@ import {
   GOOGLE_MAPS_LEGACY_API_KEY,
   USE_GOOGLE_MAPS,
 } from '@/constants/mapProvider';
-import { BANANA_TO_AKUTE_ROUTE_POINTS, DEFAULT_LOCATION, DEFAULT_ROUTE_POINTS } from '@/constants/geo';
+import { DEFAULT_LOCATION } from '@/constants/geo';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { Bus } from '@/models/bus';
 import { Route, RouteStop } from '@/models/route';
 import { useAuthContext } from '@/providers/AuthProvider';
+import { useDistanceUnit } from '@/providers/UnitProvider';
+import { formatDistance, formatSpeed } from '@/utils/units';
 import { getBus, listBuses, listBusesForParent, listBusesForSchoolStaff, updateBusDriver } from '@/services/firestore/buses';
 import { getRoute } from '@/services/firestore/routes';
 import { LiveLocation, subscribeToLiveLocation } from '@/services/realtime/locations';
-import { realtimeDb } from '@/services/firebase';
 
 // ============================================================================
 // CAREFUL: Conditionally load react-native-maps for native only (not web)
@@ -85,19 +83,6 @@ if (shouldLoadMaps && process.env.EXPO_PUBLIC_MAPS_PROVIDER !== 'google') {
 }
 type Coordinate = { latitude: number; longitude: number };
 
-const calculateHeading = (from: Coordinate, to: Coordinate): number => {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const toDeg = (rad: number) => (rad * 180) / Math.PI;
-  const deltaLon = toRad(to.longitude - from.longitude);
-  const lat1 = toRad(from.latitude);
-  const lat2 = toRad(to.latitude);
-  const y = Math.sin(deltaLon) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) -
-    Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
-  const heading = toDeg(Math.atan2(y, x));
-  return (heading + 360) % 360;
-};
-
 const haversineDistanceMeters = (from: Coordinate, to: Coordinate): number => {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const R = 6371000;
@@ -111,99 +96,15 @@ const haversineDistanceMeters = (from: Coordinate, to: Coordinate): number => {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-const remainingDistanceMeters = (path: Coordinate[], startIndex: number): number => {
-  if (path.length < 2 || startIndex >= path.length - 1) return 0;
-  let total = 0;
-  for (let i = startIndex; i < path.length - 1; i += 1) {
-    total += haversineDistanceMeters(path[i], path[i + 1]);
-  }
-  return total;
-};
-
-const buildSegmentDurations = (points: Coordinate[], totalDurationMs: number): number[] => {
-  if (points.length < 2) return [];
-  const distances = points.slice(1).map((point, index) =>
-    haversineDistanceMeters(points[index], point)
-  );
-  const totalDistance = distances.reduce((sum, distance) => sum + distance, 0);
-  if (!totalDistance) {
-    // Even distribution if no distance variation
-    const evenDuration = Math.max(250, Math.floor(totalDurationMs / distances.length));
-    return distances.map(() => evenDuration);
-  }
-  // Calculate segment durations proportional to distance, minimum 250ms for smooth animation
-  return distances.map((distance) =>
-    Math.max(250, Math.floor((distance / totalDistance) * totalDurationMs))
-  );
-};
-
-const formatArrival = (etaSeconds: number): string => {
-  const etaMs = Date.now() + etaSeconds * 1000;
-  const date = new Date(etaMs);
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-};
-
-const SIMULATION_SPEED_MULTIPLIER = 2.5;
-
-// Realistic bus speeds (km/h) based on traffic conditions
-const BUS_SPEEDS = {
-  idle: 0,
-  slow: 15,      // Heavy traffic
-  moderate: 25,  // Normal traffic
-  highway: 40,   // Open road
-};
-
-// Calculate realistic speed based on route segment
-const calculateBusSpeed = (currentIndex: number, totalPoints: number): number => {
-  if (currentIndex === 0 || currentIndex === totalPoints - 1) {
-    return BUS_SPEEDS.slow;
-  }
-
-  const progress = currentIndex / totalPoints;
-
-  // Simulate varying traffic: slow at start, faster mid-route, slow at end
-  if (progress < 0.2) return BUS_SPEEDS.slow;
-  if (progress < 0.3) return BUS_SPEEDS.moderate;
-  if (progress < 0.7) return BUS_SPEEDS.highway;
-  if (progress < 0.85) return BUS_SPEEDS.moderate;
-  return BUS_SPEEDS.slow;
-};
-
-const FALLBACK_ROUTE: Route = {
-  id: 'demo-route-1',
-  name: 'Carlton Gate to Ikorodu',
-  stops: DEFAULT_ROUTE_POINTS.map((point, index) => ({
-    id: `stop-${index}`,
-    name: `Stop ${index + 1}`,
-    latitude: point.latitude,
-    longitude: point.longitude,
-    order: index,
-  })),
-};
-
 const ROUTE_PLACEHOLDER: Route = {
   id: 'planned-route',
   name: 'Plan a route',
   stops: [],
 };
 
-const FALLBACK_ROUTES: Record<string, Route> = {
-  'demo-route-1': FALLBACK_ROUTE,
-  'demo-route-2': {
-    id: 'demo-route-2',
-    name: 'Banana Island to Akute',
-    stops: BANANA_TO_AKUTE_ROUTE_POINTS.map((point, index) => ({
-      id: `stop-${index}`,
-      name: `Stop ${index + 1}`,
-      latitude: point.latitude,
-      longitude: point.longitude,
-      order: index,
-    })),
-  },
-};
-
 export default function TrackScreen() {
-  const { role, profile, firebaseUser } = useAuthContext();
+  const { role, profile } = useAuthContext();
+  const { unit } = useDistanceUnit();
   const colorScheme = useColorScheme() ?? 'light';
   const isDark = colorScheme === 'dark';
   const theme = Colors[colorScheme];
@@ -230,7 +131,6 @@ export default function TrackScreen() {
   const [isEditingDriver, setIsEditingDriver] = useState(false);
   const [driverDraft, setDriverDraft] = useState('');
   const [followBus, setFollowBus] = useState(true);
-  const [isSimulating, setIsSimulating] = useState(false);
   const [trailCoords, setTrailCoords] = useState<Coordinate[]>([]);
   const [routePolyline, setRoutePolyline] = useState<Coordinate[]>([]);
   const [routeStops, setRouteStops] = useState<RouteStop[]>([]);
@@ -249,33 +149,16 @@ export default function TrackScreen() {
   const [isRouting, setIsRouting] = useState(false);
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isRoutePlannerExpanded, setIsRoutePlannerExpanded] = useState(false);
-  const [currentStop, setCurrentStop] = useState<RouteStop | null>(null);
-  const [pauseUntil, setPauseUntil] = useState<number | null>(null);
-  const [currentIndex, setCurrentIndex] = useState(0);
   const [zoomDelta, setZoomDelta] = useState({ latitudeDelta: 0.03, longitudeDelta: 0.03 });
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [showFullscreenStatus, setShowFullscreenStatus] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [currentSpeed, setCurrentSpeed] = useState<number | null>(null);
-  const [clockNow, setClockNow] = useState(Date.now());
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [destinationSearch, setDestinationSearch] = useState('');
-  const [safetyTracking, setSafetyTracking] = useState(false);
-  const [locationDenied, setLocationDenied] = useState(false);
-  const [safetyLocation, setSafetyLocation] = useState<Location.LocationObject | null>(null);
-  const [safetyRefreshing, setSafetyRefreshing] = useState(false);
-  const safetyWatcher = useRef<Location.LocationSubscription | null>(null);
-  // Realtime Database rules scope this node to auth.uid; never fall back to a bus or guest ID.
-  const safetyTripId = firebaseUser?.uid ?? '';
   const mapRef = useRef<MapViewInstance | null>(null);
+  const setMapRef = useCallback((map: MapViewInstance | null) => { mapRef.current = map; }, []);
   const scrollViewRef = useRef<any>(null);
-  const simulationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const simulationStep = useRef(0);
-  const stopScheduleRef = useRef<{ index: number; stop: RouteStop; dwellSeconds: number }[]>([]);
-  const pauseUntilRef = useRef<number | null>(null);
-  const visitedStopsRef = useRef<Set<number>>(new Set());
-  const isSimulatingRef = useRef(false);
-  const segmentDurationsRef = useRef<number[]>([]);
-  const busCoordinate = useRef<any>(
+  const [busCoordinate] = useState<any>(() =>
     AnimatedRegion
       ? new AnimatedRegion({
           latitude: DEFAULT_LOCATION.latitude,
@@ -304,8 +187,6 @@ export default function TrackScreen() {
     return routeStops;
   }, [routeStops]);
 
-  const simulationPath = useMemo(() => routePolyline, [routePolyline]);
-
   const lastUpdatedAt = liveLocation?.updatedAt ?? null;
   const isStale = lastUpdatedAt ? clockNow - lastUpdatedAt > 2 * 60 * 1000 : false;
   const busStatus = liveLocation ? (isStale ? 'GPS signal lost' : 'Bus live') : 'Waiting for GPS';
@@ -318,27 +199,6 @@ export default function TrackScreen() {
     const timer = setInterval(() => setClockNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, []);
-  const etaSeconds = useMemo(() => {
-    if (!simulationPath.length) return null;
-    const baseDuration = Math.max(1, simulationPath.length * 2.5);
-    const travelDuration = baseDuration * SIMULATION_SPEED_MULTIPLIER;
-    const progressRatio = simulationPath.length > 1 ? currentIndex / (simulationPath.length - 1) : 1;
-    const remainingTravelSeconds = Math.max(0, travelDuration * (1 - progressRatio));
-    let remainingDwell = 0;
-    const now = Date.now();
-    stopScheduleRef.current.forEach((stop) => {
-      if (stop.index < currentIndex) {
-        return;
-      }
-      if (stop.index === currentIndex && pauseUntilRef.current) {
-        remainingDwell += Math.max(0, Math.floor((pauseUntilRef.current - now) / 1000));
-        return;
-      }
-      remainingDwell += stop.dwellSeconds;
-    });
-    return Math.ceil(remainingTravelSeconds) + remainingDwell;
-  }, [simulationPath, currentIndex, pauseUntil]);
-
   useEffect(() => {
     if (followBus && mapRef.current && currentLocation) {
       mapRef.current.animateToRegion(
@@ -399,6 +259,8 @@ export default function TrackScreen() {
         const firstBus = items[0];
         setSelectedBusId(firstBus?.id ?? null);
         setDriverDraft(firstBus?.driverName ?? '');
+        setLiveLocation(null);
+        setTrailCoords([]);
       })
       .catch((error) => {
         const isPermissionError =
@@ -434,15 +296,17 @@ export default function TrackScreen() {
       return;
     }
 
-    setTrailCoords([]);
-
     const bus = buses.find((item) => item.id === selectedBusId);
-    setDriverDraft(bus?.driverName ?? '');
-
-    let unsubscribe: (() => void) | undefined;
-
-    unsubscribe = subscribeToLiveLocation(selectedBusId, (location) => {
+    let active = true;
+    const unsubscribe = subscribeToLiveLocation(selectedBusId, (location) => {
+      if (!active) return;
       setLiveLocation(location);
+      if (!location) return;
+      setTrailCoords((previous) => {
+        const next = { latitude: location.latitude, longitude: location.longitude };
+        const last = previous[previous.length - 1];
+        return last && haversineDistanceMeters(last, next) < 10 ? previous : [...previous, next];
+      });
     });
 
     const applyRoute = (nextRoute: Route) => {
@@ -451,78 +315,45 @@ export default function TrackScreen() {
       setRoutePolyline(
         nextRoute.stops.map((stop) => ({ latitude: stop.latitude, longitude: stop.longitude }))
       );
-      stopScheduleRef.current = [];
     };
 
-    if (bus?.routeId) {
-      getRoute(bus.routeId)
+    const routeRequest = bus?.routeId ? getRoute(bus.routeId) : Promise.resolve(null);
+    routeRequest
         .then((routeDoc) => {
-          if (routeDoc) {
-            applyRoute(routeDoc);
-          } else {
-            applyRoute(ROUTE_PLACEHOLDER);
-          }
+          if (active) applyRoute(routeDoc ?? ROUTE_PLACEHOLDER);
         })
         .catch((error) => {
           console.warn('Route load failed.', error);
-          applyRoute(ROUTE_PLACEHOLDER);
+          if (active) applyRoute(ROUTE_PLACEHOLDER);
         });
-    } else {
-      applyRoute(ROUTE_PLACEHOLDER);
-    }
 
     return () => {
-      unsubscribe?.();
+      active = false;
+      unsubscribe();
     };
   }, [selectedBusId, buses, role, profile?.assignedBusId]);
 
   useEffect(() => {
-    return () => {
-      if (simulationTimer.current) {
-        clearTimeout(simulationTimer.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!liveLocation) {
-      return;
-    }
-    setTrailCoords((prev) => {
-      if (!prev.length) {
-        return [{ latitude: liveLocation.latitude, longitude: liveLocation.longitude }];
-      }
-      const last = prev[prev.length - 1];
-      const next = { latitude: liveLocation.latitude, longitude: liveLocation.longitude };
-      const distanceMeters = haversineDistanceMeters(last, next);
-      if (distanceMeters < 10) {
-        return prev;
-      }
-      return [...prev, next];
-    });
-  }, [liveLocation, selectedBusId]);
-
-  useEffect(() => {
-    if (isSimulatingRef.current) {
-      return;
-    }
-    busCoordinate.current.setValue({
+    busCoordinate.setValue({
       latitude: currentLocation.latitude,
       longitude: currentLocation.longitude,
       latitudeDelta: 0,
       longitudeDelta: 0,
     });
-  }, [currentLocation.latitude, currentLocation.longitude]);
+  }, [busCoordinate, currentLocation.latitude, currentLocation.longitude]);
 
   const handleSelectBus = (busId: string) => {
+    if (busId === selectedBusId) return;
     setSelectedBusId(busId);
+    setDriverDraft(buses.find((bus) => bus.id === busId)?.driverName ?? '');
+    setLiveLocation(null);
+    setRoute(ROUTE_PLACEHOLDER);
+    setRouteStops([]);
+    setRoutePolyline([]);
     setIsEditingDriver(false);
     setTrailCoords([]);
     setStartCoord(null);
     setEndCoord(null);
-    setCurrentStop(null);
-    setPauseUntil(null);
-    pauseUntilRef.current = null;
   };
 
   const fetchRoutePolyline = async (
@@ -538,7 +369,7 @@ export default function TrackScreen() {
     let data: any;
     try {
       data = await response.json();
-    } catch (error) {
+    } catch {
       throw new Error('Route response invalid');
     }
     const coords: [number, number][] = data?.routes?.[0]?.geometry?.coordinates ?? [];
@@ -600,72 +431,6 @@ export default function TrackScreen() {
     mapRef.current?.animateToRegion({ ...destination, ...zoomDelta }, 350);
   };
 
-  const publishSafetyPosition = async (position: Location.LocationObject) => {
-    if (!safetyTripId) throw new Error('Sign in before sharing your trip location.');
-    setSafetyLocation(position);
-    const { speed, heading, accuracy } = position.coords;
-    await set(ref(realtimeDb, `activeTravelTrips/${safetyTripId}`), {
-      tripId: safetyTripId, userId: safetyTripId, active: true,
-      latitude: position.coords.latitude, longitude: position.coords.longitude,
-      ...(typeof speed === 'number' && speed >= 0 ? { speed } : {}),
-      ...(typeof heading === 'number' && heading >= 0 && heading <= 360 ? { heading } : {}),
-      ...(typeof accuracy === 'number' && accuracy >= 0 ? { accuracy } : {}),
-      timestamp: position.timestamp,
-      ...(endCoord ? { destination: { ...endCoord, address: endQuery } } : {}),
-    });
-  };
-  const startSafetyTracking = async () => {
-    try {
-      if (!safetyTripId) throw new Error('Sign in before sharing your trip location.');
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) { setLocationDenied(true); return; }
-      setLocationDenied(false);
-      const initial = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      await publishSafetyPosition(initial);
-      safetyWatcher.current = await Location.watchPositionAsync({
-        accuracy: Location.Accuracy.High, distanceInterval: 5, timeInterval: 3000,
-      }, (position) => { void publishSafetyPosition(position).catch((error) => console.warn('Could not publish safety location', error)); });
-      setSafetyTracking(true);
-      Alert.alert('Safety tracking started', 'Your live location is now being shared for this trip.');
-    } catch (error) { Alert.alert('Tracking unavailable', error instanceof Error ? error.message : 'Unable to start location tracking.'); }
-  };
-  const stopSafetyTracking = async () => {
-    safetyWatcher.current?.remove(); safetyWatcher.current = null; setSafetyTracking(false);
-    if (!safetyTripId) return;
-    try { await update(ref(realtimeDb, `activeTravelTrips/${safetyTripId}`), { active: false, stoppedAt: Date.now() }); }
-    catch (error) { console.warn('Could not mark safety trip stopped', error); }
-  };
-  const refreshSafetyLocation = async () => {
-    setSafetyRefreshing(true);
-    try {
-      if (!safetyTripId) throw new Error('Sign in before refreshing trip location.');
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      setSafetyLocation(position);
-      const snapshot = await get(ref(realtimeDb, `activeTravelTrips/${safetyTripId}`));
-      if (safetyTracking) await publishSafetyPosition(position);
-      Alert.alert('Location refreshed', `GPS ±${Math.round(position.coords.accuracy ?? 0)}m${snapshot.exists() ? ' · trip data synced' : ''}`);
-    } catch (error) { Alert.alert('Refresh failed', error instanceof Error ? error.message : 'Could not refresh GPS.'); }
-    finally { setSafetyRefreshing(false); }
-  };
-  useEffect(() => () => { safetyWatcher.current?.remove(); }, []);
-  const sendSos = () => Alert.alert('Emergency alert', 'Send an SOS alert to your trip contacts?', [
-    { text: 'Cancel', style: 'cancel' }, { text: 'Send SOS', style: 'destructive', onPress: () => {
-      if (!safetyTripId) {
-        Alert.alert('Sign in required', 'Sign in before sending an emergency alert.');
-        return;
-      }
-      const coordinates = safetyLocation ? {
-        latitude: safetyLocation.coords.latitude,
-        longitude: safetyLocation.coords.longitude,
-      } : {};
-      void set(ref(realtimeDb, `activeTravelTrips/${safetyTripId}/sos`), {
-        active: true,
-        timestamp: Date.now(),
-        ...coordinates,
-      }).then(() => Alert.alert('SOS sent', 'Your trip alert was recorded.')).catch(() => Alert.alert('SOS unavailable', 'The alert could not be recorded.'));
-    } },
-  ]);
-
   const handleClearRoutePlan = () => {
     setPlannedRoutePolyline([]);
     setPlannedRouteDurationSeconds(null);
@@ -701,7 +466,7 @@ export default function TrackScreen() {
     mapRef.current?.animateToRegion({ ...coordinate, ...zoomDelta }, 350);
   };
 
-  const useDeviceLocationForRoute = async () => {
+  const setRouteFromDeviceLocation = async () => {
     if (!routePickerField) return;
     setIsLocatingRoutePoint(true);
     try {
@@ -800,7 +565,6 @@ export default function TrackScreen() {
       const unsubscribe = subscribeToLiveLocation(selectedBusId, (location) => {
         if (location) {
           setLiveLocation(location);
-          setCurrentSpeed(location.speed ?? null);
         }
         unsubscribe?.();
       });
@@ -810,6 +574,18 @@ export default function TrackScreen() {
       setIsRefreshing(false);
     }
   };
+
+  const handleMapReady = useCallback((centerWhenEmpty: boolean) => {
+    const focusPath = plannedRoutePolyline.length > 1 ? plannedRoutePolyline : routePolyline;
+    if (focusPath.length > 1) {
+      mapRef.current?.fitToCoordinates(focusPath, {
+        edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },
+        animated: false,
+      });
+    } else if (centerWhenEmpty) {
+      mapRef.current?.animateToRegion({ ...currentLocation, ...zoomDelta }, 0);
+    }
+  }, [plannedRoutePolyline, routePolyline, currentLocation, zoomDelta]);
 
   if (isLoading) {
     return (
@@ -851,7 +627,7 @@ export default function TrackScreen() {
       ];
       return (
         <FreeMap
-          ref={mapRef}
+          ref={setMapRef}
           style={style}
           center={currentLocation}
           zoomDelta={zoomDelta.longitudeDelta}
@@ -863,15 +639,7 @@ export default function TrackScreen() {
           ]}
           onPanDrag={() => setFollowBus(false)}
           onPress={handleRouteMapPress}
-          onMapReady={() => {
-            const focusPath = plannedRoutePolyline.length > 1 ? plannedRoutePolyline : routePolyline;
-            if (focusPath.length > 1) {
-              mapRef.current?.fitToCoordinates(focusPath, {
-                edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },
-                animated: false,
-              });
-            }
-          }}
+          onMapReady={() => handleMapReady(false)}
         />
       );
     }
@@ -892,25 +660,10 @@ export default function TrackScreen() {
     
     return (
       <MapView
-        ref={mapRef}
+        ref={setMapRef}
         style={style}
         onPress={(event: any) => handleRouteMapPress(event.nativeEvent.coordinate)}
-        onMapReady={() => {
-          const focusPath = plannedRoutePolyline.length > 1 ? plannedRoutePolyline : routePolyline;
-          if (focusPath.length > 1) {
-            mapRef.current?.fitToCoordinates(focusPath, {
-              edgePadding: { top: 80, right: 60, bottom: 120, left: 60 },
-              animated: false,
-            });
-          } else {
-            mapRef.current?.animateToRegion({
-              latitude: currentLocation.latitude,
-              longitude: currentLocation.longitude,
-              latitudeDelta: zoomDelta.latitudeDelta,
-              longitudeDelta: zoomDelta.longitudeDelta,
-            }, 0);
-          }
-        }}
+        onMapReady={() => handleMapReady(true)}
         onPanDrag={() => setFollowBus(false)}
         provider={(Platform.OS === 'ios'
           ? GOOGLE_MAPS_IOS_API_KEY || GOOGLE_MAPS_LEGACY_API_KEY
@@ -948,7 +701,7 @@ export default function TrackScreen() {
         ) : null}
         {liveLocation ? (
           <MarkerAnimated
-            coordinate={busCoordinate.current as unknown as LatLngCoord}
+            coordinate={busCoordinate as LatLngCoord}
             title="Bus location"
             description={selectedBus?.nickname}
             rotation={liveLocation.heading ?? 0}
@@ -1081,7 +834,7 @@ export default function TrackScreen() {
               </View>
               <Text style={[styles.fullscreenStatusDetails, { color: palette.textMuted }]} numberOfLines={1}>
                 {selectedBus?.driverName ? `Driver: ${selectedBus.driverName}  ·  ` : ''}
-                {liveLocation?.speed != null ? `${Math.round(liveLocation.speed)} km/h  ·  ` : ''}
+                {liveLocation?.speed != null ? `${formatSpeed(liveLocation.speed, unit)}  ·  ` : ''}
                 {lastUpdatedAt ? `Updated ${formatAge(lastUpdatedAt)}` : 'Awaiting first location'}
               </Text>
             </View>
@@ -1141,7 +894,7 @@ export default function TrackScreen() {
               />
               <Pressable
                 style={[styles.locationChoice, { borderColor: palette.cardBorder }]}
-                onPress={() => void useDeviceLocationForRoute()}
+                onPress={() => void setRouteFromDeviceLocation()}
                 disabled={isLocatingRoutePoint}
                 accessibilityRole="button"
                 accessibilityLabel="Use my current location">
@@ -1281,7 +1034,7 @@ export default function TrackScreen() {
           {liveLocation?.speed != null ? (
             <View style={styles.speedBadge}>
               <MaterialIcons name="speed" size={17} color={theme.tint} />
-              <Text style={[styles.speedBadgeText, { color: palette.textStrong }]}>{Math.round(liveLocation.speed)} km/h</Text>
+              <Text style={[styles.speedBadgeText, { color: palette.textStrong }]}>{formatSpeed(liveLocation.speed, unit)}</Text>
             </View>
           ) : null}
         </View>
@@ -1409,7 +1162,7 @@ export default function TrackScreen() {
           <View style={[styles.routeEstimate, { backgroundColor: palette.screenBg, borderColor: palette.cardBorder }]}>
               <View style={styles.routeEstimateMetric}>
                 <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Distance</Text>
-                <Text style={[styles.metricValue, { color: palette.textStrong }]}>{plannedRouteDistanceMeters == null ? 'Unavailable' : formatRouteDistance(plannedRouteDistanceMeters)}</Text>
+                <Text style={[styles.metricValue, { color: palette.textStrong }]}>{plannedRouteDistanceMeters == null ? 'Unavailable' : formatDistance(plannedRouteDistanceMeters, unit)}</Text>
               </View>
               <View style={styles.routeEstimateMetric}>
                 <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Estimated travel time</Text>
@@ -1436,31 +1189,9 @@ export default function TrackScreen() {
 
         {role === 'driver' ? <Text style={[styles.infoText, { color: palette.textMuted }]}>Use the Driver tab to start a trip; it shares the device’s live GPS instead of simulating a route.</Text> : null}
       <View style={[styles.safetyCard, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder }]}>
-        <View style={styles.safetyHeader}>
-          <View style={[styles.statusDot, { backgroundColor: safetyTracking ? '#16a34a' : '#d97706' }]} />
-          <Text style={[styles.safetyStatus, { color: palette.textStrong }]}>{safetyTracking ? 'LIVE TRACKING' : 'TRACKING PAUSED'}</Text>
-          <Text style={[styles.accuracy, { color: palette.textMuted }]}>{safetyLocation?.coords.accuracy != null ? `±${Math.round(safetyLocation.coords.accuracy)}m` : 'GPS accuracy unavailable'}</Text>
-        </View>
-        {locationDenied ? <View style={styles.permissionBanner}><Text style={styles.permissionText}>Location permission is needed to share your trip location.</Text><Pressable onPress={() => void Linking.openSettings()}><Text style={styles.settingsLink}>Open Settings</Text></Pressable></View> : null}
-        <Pressable style={[styles.safetyPrimary, { backgroundColor: safetyTracking ? '#dc2626' : '#16a34a' }]} onPress={() => void (safetyTracking ? stopSafetyTracking() : startSafetyTracking())}>
-          <MaterialIcons name={safetyTracking ? 'stop' : 'my-location'} size={20} color="#fff" />
-          <Text style={styles.safetyPrimaryText}>{safetyTracking ? 'Stop Tracking' : 'Start Safety Tracking'}</Text>
-        </Pressable>
-        <View style={styles.safetyActions}>
-          <Pressable style={styles.safetyAction} onPress={() => void refreshSafetyLocation()} disabled={safetyRefreshing}>
-            {safetyRefreshing ? <ActivityIndicator color="#2563eb" /> : <MaterialIcons name="refresh" size={19} color="#2563eb" />}
-            <Text style={styles.safetyActionText}>{safetyRefreshing ? 'Refreshing…' : 'Refresh'}</Text>
-          </Pressable>
-          <Pressable style={styles.safetyAction} onPress={() => void Share.share({ message: `Follow my Austangel trip: ${safetyTripId}` })}>
-            <MaterialIcons name="share" size={19} color="#2563eb" /><Text style={styles.safetyActionText}>Share Live Trip</Text>
-          </Pressable>
-          <Pressable style={[styles.safetyAction, styles.sosAction]} onPress={sendSos}>
-            <MaterialIcons name="emergency" size={19} color="#b91c1c" /><Text style={[styles.safetyActionText, { color: '#b91c1c' }]}>SOS</Text>
-          </Pressable>
-        </View>
+        <Text style={[styles.safetyStatus, { color: palette.textStrong }]}>Safety features unavailable</Text>
         <Text style={[styles.safetyUpdated, { color: palette.textMuted }]}>
-          {safetyLocation ? `Updated ${new Date(safetyLocation.timestamp).toLocaleTimeString()}` : 'Location has not been refreshed'}
-          {endCoord ? ` · Destination: ${endQuery}` : ''}
+          Emergency alerts and personal trip sharing are not available. In an emergency, contact local emergency services directly.
         </Text>
       </View>
         </ScrollView>
@@ -1479,11 +1210,6 @@ function formatAge(timestamp: number): string {
   return `${diffHr}h ago`;
 }
 
-function formatRouteDistance(distanceMeters: number): string {
-  if (!Number.isFinite(distanceMeters) || distanceMeters < 0) return 'Unavailable';
-  if (distanceMeters < 1000) return `${Math.round(distanceMeters)} m`;
-  return `${(distanceMeters / 1000).toFixed(1)} km`;
-}
 
 function formatRouteDuration(durationSeconds: number): string {
   if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return 'Unavailable';

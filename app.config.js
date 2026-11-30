@@ -36,6 +36,9 @@ export default ({ config }) => {
     },
     plugins: [
       'expo-router',
+      ['expo-location', {
+        locationWhenInUsePermission: 'Austangel uses your location while the app is open to plan routes and share active driver locations with authorized users.',
+      }],
       ['@stripe/stripe-react-native', {}],
       ['@maplibre/maplibre-react-native', {}],
       ...(useGoogleMaps && (androidMapsKey || iosMapsKey)

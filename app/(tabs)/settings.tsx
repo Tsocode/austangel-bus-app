@@ -11,6 +11,8 @@ import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useThemePreference } from '@/providers/AppearanceProvider';
 import { useAuthContext } from '@/providers/AuthProvider';
+import { useDistanceUnit } from '@/providers/UnitProvider';
+import { DistanceUnit } from '@/utils/units';
 import { promoteToAdminSecure } from '@/services/adminPromotion';
 import { auth, functions } from '@/services/firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -30,7 +32,8 @@ const UNIT_OPTIONS = [
 export default function SettingsScreen() {
   const { preference, setPreference } = useThemePreference();
   const { profile, primaryService, reloadProfile } = useAuthContext();
-  const [unit, setUnit] = useState<'km' | 'mi'>('km');
+  const { unit, ready: unitReady, setUnit } = useDistanceUnit();
+  const [isSavingUnit, setIsSavingUnit] = useState(false);
   const [adminCode, setAdminCode] = useState('');
   const [showAdminCode, setShowAdminCode] = useState(false);
   const [isPromotingToAdmin, setIsPromotingToAdmin] = useState(false);
@@ -99,6 +102,19 @@ export default function SettingsScreen() {
       console.warn(`Could not save ${storageKey} preference:`, error);
       setNotificationPreferences(previousPreferences);
       Alert.alert('Could not save setting', 'Please try again.');
+    }
+  };
+
+  const handleUnitChange = async (nextUnit: DistanceUnit) => {
+    if (!unitReady || isSavingUnit || nextUnit === unit) return;
+    setIsSavingUnit(true);
+    try {
+      await setUnit(nextUnit);
+    } catch (error) {
+      console.warn('Could not save distance units:', error);
+      Alert.alert('Could not save units', 'Please try again.');
+    } finally {
+      setIsSavingUnit(false);
     }
   };
 
@@ -234,8 +250,10 @@ export default function SettingsScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={`Use ${option.label}`}
+                accessibilityState={{ selected: isActive, disabled: !unitReady || isSavingUnit }}
+                disabled={!unitReady || isSavingUnit}
                 hitSlop={8}
-                onPress={() => setUnit(option.value)}>
+                onPress={() => void handleUnitChange(option.value)}>
                 <Text
                   style={[
                     styles.segmentText,
@@ -249,7 +267,7 @@ export default function SettingsScreen() {
           })}
         </View>
         <Text style={{ color: palette.textSubtle }}>
-          Units will apply to ETA and distance displays.
+          Distance and speed units are saved on this device.
         </Text>
       </ThemedView>
 

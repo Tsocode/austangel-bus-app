@@ -27,6 +27,8 @@ School driver location is requested as foreground location and is published whil
 
 Parents should use the app's current bus assignment and trip state to understand which location is shown. The app does not guarantee location accuracy or availability.
 
+Personal trip sharing and SOS alerts are not currently available. Older app versions may have stored personal location and SOS records in Realtime Database; disabling those controls does not delete existing records.
+
 ## Retention and deletion
 
 The project does not currently configure automatic expiration or a complete account/child-data deletion workflow. Firestore trip, check-in, profile, route, and booking records may remain until an authorized administrator or operator deletes them under Firebase access controls. The latest Realtime Database location can remain until overwritten or deleted. Stripe retains payment records under its own policies and legal obligations.

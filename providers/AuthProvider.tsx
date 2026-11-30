@@ -1,11 +1,12 @@
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
 import { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert } from 'react-native';
 
-import { AustangelUser, UserRole, ServiceType, SchoolRole, TravelRole } from '@/models/user';
+import { AustangelUser, UserRole, ServiceType } from '@/models/user';
 import { auth } from '@/services/firebase';
-import { getUserProfile, upsertUserProfile, waitForSignupProfileSetup } from '@/services/firestore/users';
+import { getUserProfile, updateUserPrimaryService, waitForSignupProfileSetup } from '@/services/firestore/users';
 
-type AuthStatus = 'idle' | 'loading' | 'authorized' | 'unauthorized';
+type AuthStatus = 'idle' | 'loading' | 'authorized' | 'unauthorized' | 'profile-error';
 const PROFILE_REQUEST_TIMEOUT_MS = 10_000;
 
 function withTimeout<T>(operation: Promise<T>, message: string): Promise<T> {
@@ -41,80 +42,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [primaryService, setPrimaryService] = useState<ServiceType>('school');
   const preferredService = useRef<ServiceType | null>(null);
-
-  const splitName = (value?: string | null) => {
-    const trimmed = value?.trim();
-    if (!trimmed || trimmed.includes('@')) {
-      return { firstName: undefined, lastName: undefined };
-    }
-    const parts = trimmed.split(/\s+/);
-    if (parts.length === 1) {
-      return { firstName: parts[0], lastName: undefined };
-    }
-    return { firstName: parts[0], lastName: parts.slice(1).join(' ') };
-  };
+  const profileRequestId = useRef(0);
 
   const loadProfile = async (firebaseAccount: FirebaseUser) => {
+    const requestId = ++profileRequestId.current;
+    const isCurrentRequest = () =>
+      profileRequestId.current === requestId && auth.currentUser?.uid === firebaseAccount.uid;
     setStatus('loading');
-    let profileStage = 'reading the profile';
     try {
       await waitForSignupProfileSetup();
-      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
-      let userProfile = await withTimeout(
+      if (!isCurrentRequest()) return;
+      const userProfile = await withTimeout(
         getUserProfile(firebaseAccount.uid),
         'Profile request timed out'
       );
-      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
+      if (!isCurrentRequest()) return;
       if (!userProfile) {
-        profileStage = 'creating the profile';
-        const { firstName, lastName } = splitName(firebaseAccount.displayName);
-        userProfile = {
-          id: firebaseAccount.uid,
-          email: firebaseAccount.email ?? '',
-          role: 'parent' as UserRole,
-          primaryService: 'school',
-          schoolRole: 'parent' as SchoolRole,
-          firstName,
-          lastName,
-          displayName: firebaseAccount.displayName ?? firebaseAccount.email ?? 'Austangel User',
-          createdAt: Date.now(),
-        };
-
-        await withTimeout(upsertUserProfile(userProfile), 'Profile setup timed out');
+        throw new Error('Account profile not found.');
       }
-      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
 
       const service = preferredService.current ?? userProfile.primaryService ?? 'school';
       const activeProfile = { ...userProfile, primaryService: service };
       setProfile(activeProfile);
       setPrimaryService(service);
       if (userProfile.primaryService !== service) {
-        void upsertUserProfile(activeProfile).catch((error) => {
+        void withTimeout(
+          updateUserPrimaryService(userProfile.id, service),
+          'Saving the service selection timed out.'
+        ).catch((error) => {
           console.warn('Could not save the selected service:', error);
+          Alert.alert('Service preference not saved', 'Your selection may not be remembered. Check your connection and try again.');
         });
       }
       setStatus('authorized');
     } catch (error) {
-      if (auth.currentUser?.uid !== firebaseAccount.uid) return;
-      console.warn(`Failed while ${profileStage} in Firestore; using fallback profile.`, error);
-      const { firstName, lastName } = splitName(firebaseAccount.displayName);
-      const service = preferredService.current ?? 'school';
-      const fallbackProfile: AustangelUser = {
-        id: firebaseAccount.uid,
-        email: firebaseAccount.email ?? '',
-        role: (service === 'travel' ? 'passenger' : 'parent') as UserRole,
-        primaryService: service,
-        schoolRole: service === 'school' ? 'parent' as SchoolRole : undefined,
-        travelRole: service === 'travel' ? 'passenger' as TravelRole : undefined,
-        firstName,
-        lastName,
-        displayName: firebaseAccount.displayName ?? firebaseAccount.email ?? 'Austangel User',
-        createdAt: Date.now(),
-      };
-
-      setProfile(fallbackProfile);
-      setPrimaryService(service);
-      setStatus('authorized');
+      if (!isCurrentRequest()) return;
+      console.warn('Could not load the account profile:', error);
+      setProfile(null);
+      setStatus('profile-error');
     }
   };
 
@@ -124,9 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setFirebaseUser(user);
         loadProfile(user).catch(() => {
           setProfile(null);
-          setStatus('unauthorized');
+          setStatus('profile-error');
         });
       } else {
+        profileRequestId.current += 1;
         preferredService.current = null;
         setFirebaseUser(null);
         setProfile(null);
@@ -134,21 +100,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      profileRequestId.current += 1;
+      unsubscribe();
+    };
   }, []);
 
   const switchService = async (service: ServiceType) => {
+    if (profile && profile.primaryService !== service) {
+      await withTimeout(updateUserPrimaryService(profile.id, service), 'Saving the service selection timed out.');
+    }
     preferredService.current = service;
     setPrimaryService(service);
     if (profile) {
       const nextProfile = { ...profile, primaryService: service };
       setProfile(nextProfile);
-      void upsertUserProfile({
-        ...profile,
-        primaryService: service,
-      }).catch((error) => {
-        console.warn('Could not save the selected service:', error);
-      });
     }
   };
 

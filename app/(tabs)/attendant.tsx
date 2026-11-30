@@ -9,6 +9,7 @@ import { useColorScheme } from '@/hooks/useColorScheme';
 import { useAuthContext } from '@/providers/AuthProvider';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
+import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
 import { getBus, listBusesForSchoolStaff } from '@/services/firestore/buses';
 import {
   BusRosterStudent,
@@ -25,18 +26,19 @@ export default function AttendantScreen() {
   const [bus, setBus] = useState<{ id: string; nickname?: string } | null>(null);
   const [roster, setRoster] = useState<BusRosterStudent[]>([]);
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
-  const [checkins, setCheckins] = useState<Checkin[]>([]);
+  const [checkinState, setCheckinState] = useState<{ tripId: string; items: Checkin[] } | null>(null);
   const [filter, setFilter] = useState('');
   const [note, setNote] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadedAssignment, setLoadedAssignment] = useState<string | null>(null);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const assignmentKey = JSON.stringify([profile?.id, profile?.assignedBusId]);
+  const isLoading = loadedAssignment !== assignmentKey;
 
   useEffect(() => {
     let alive = true;
     let stopRoster: (() => void) | undefined;
     let stopTrips: (() => void) | undefined;
-    setIsLoading(true);
     const loadAssignedBus = async () => {
       if (profile?.assignedBusId) return getBus(profile.assignedBusId);
       if (profile?.id) return (await listBusesForSchoolStaff(profile.id))[0] ?? null;
@@ -44,40 +46,53 @@ export default function AttendantScreen() {
     };
     loadAssignedBus().then((assignedBus) => {
       if (!alive) return;
+      setErrorMessage(null);
       if (!assignedBus) {
         setBus(null);
         setRoster([]);
+        setActiveTrip(null);
         return;
       }
       setBus(assignedBus);
-      stopRoster = subscribeToBusRoster(assignedBus.id, setRoster, (error) => setErrorMessage(error.message));
+      setRoster([]);
+      setActiveTrip(null);
+      stopRoster = subscribeToBusRoster(assignedBus.id, (students) => {
+        if (alive) setRoster(students);
+      }, (error) => { if (alive) setErrorMessage(error.message); });
       stopTrips = subscribeToBusTrips(assignedBus.id, (trips) => {
+        if (!alive) return;
         const current = trips.sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))[0] ?? null;
         setActiveTrip(current);
-      }, (error) => setErrorMessage(error.message));
+      }, (error) => { if (alive) setErrorMessage(error.message); });
     }).catch((error: unknown) => {
-      if (alive) setErrorMessage(error instanceof Error ? error.message : 'Could not load your assigned bus.');
-    }).finally(() => { if (alive) setIsLoading(false); });
+      if (alive) {
+        setBus(null);
+        setRoster([]);
+        setActiveTrip(null);
+        setErrorMessage(error instanceof Error ? error.message : 'Could not load your assigned bus.');
+      }
+    }).finally(() => { if (alive) setLoadedAssignment(assignmentKey); });
     return () => {
       alive = false;
       stopRoster?.();
       stopTrips?.();
     };
-  }, [profile?.id, profile?.assignedBusId]);
+  }, [assignmentKey, profile?.id, profile?.assignedBusId]);
 
   useEffect(() => {
-    if (!activeTrip?.id) {
-      setCheckins([]);
-      return;
-    }
-    return subscribeToTripCheckins(activeTrip.id, setCheckins, (error) => setErrorMessage(error.message));
+    const tripId = activeTrip?.id;
+    if (!tripId) return;
+    let active = true;
+    const unsubscribe = subscribeToTripCheckins(tripId, (items) => {
+      if (active) setCheckinState({ tripId, items });
+    }, (error) => { if (active) setErrorMessage(error.message); });
+    return () => { active = false; unsubscribe(); };
   }, [activeTrip?.id]);
 
   const latestStatus = useMemo(() => {
-    const states = new Map<string, Checkin>();
-    for (const checkin of [...checkins].sort((a, b) => a.timestamp - b.timestamp)) states.set(checkin.childId, checkin);
-    return states;
-  }, [checkins]);
+    const checkins = checkinState && activeTrip?.id === checkinState.tripId ? checkinState.items : [];
+    return latestSchoolCheckins(checkins);
+  }, [activeTrip?.id, checkinState]);
 
   const filteredRoster = useMemo(() => {
     const search = filter.trim().toLocaleLowerCase();
@@ -135,7 +150,7 @@ export default function AttendantScreen() {
             />
             {roster.length === 0 ? <Text style={[styles.empty, { color: theme.icon }]}>No students are assigned to this bus. Their parent account needs to set the child&apos;s defaultBusId.</Text> : null}
             {filteredRoster.map((student) => {
-              const checkin = latestStatus.get(student.id);
+              const checkin = latestStatus.get(schoolStudentKey(student.parentId, student.id));
               const statusLabel = !checkin ? 'Expected' : checkin.type === 'boarded' ? 'On bus' : 'Dropped off';
               return <View key={`${student.parentId}/${student.id}`} style={[styles.row, { borderBottomColor: theme.border }]}>
                 <View style={styles.studentDetails}>

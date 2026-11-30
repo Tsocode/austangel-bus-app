@@ -2,8 +2,15 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native
 import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { signOut } from 'firebase/auth';
 import { useEffect, useMemo } from 'react';
-import { ActivityIndicator, LogBox, View, Platform } from 'react-native';
+import { ActivityIndicator, Alert, Button, LogBox, Text, View, Platform } from 'react-native';
+import { useColorScheme } from '@/hooks/useColorScheme';
+import { AppearanceProvider } from '@/providers/AppearanceProvider';
+import { AuthProvider, useAuthContext } from '@/providers/AuthProvider';
+import { UnitProvider } from '@/providers/UnitProvider';
+import { Colors } from '@/constants/Colors';
+import { auth } from '@/services/firebase';
 
 // This notice only reflects the device's Accessibility > Motion setting.
 LogBox.ignoreLogs(['[Reanimated] Reduced motion setting is enabled on this device']);
@@ -13,24 +20,19 @@ LogBox.ignoreLogs(['[Reanimated] Reduced motion setting is enabled on this devic
 if (Platform.OS !== 'web') {
   try {
     require('react-native-reanimated');
-  } catch (error) {
+  } catch {
     console.debug('Reanimated not available');
   }
 }
 
-import { useColorScheme } from '@/hooks/useColorScheme';
-import { AppearanceProvider } from '@/providers/AppearanceProvider';
-import { AuthProvider, useAuthContext } from '@/providers/AuthProvider';
-import { Colors } from '@/constants/Colors';
-
 function RootNavigation() {
-  const { status, primaryService } = useAuthContext();
+  const { status, primaryService, reloadProfile } = useAuthContext();
   const colorScheme = useColorScheme() ?? 'light';
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === 'loading') {
+    if (status === 'loading' || status === 'profile-error') {
       return;
     }
 
@@ -38,6 +40,11 @@ function RootNavigation() {
     const inTabsGroup = segments[0] === '(tabs)';
     const inTravelGroup = segments[0] === '(travel)';
     const currentScreen = (segments as string[])[1];
+
+    if (status === 'unauthorized' && (inTabsGroup || inTravelGroup)) {
+      router.replace('/(auth)/login');
+      return;
+    }
 
     // If user hasn't selected a service yet and is not in auth flow, go to service selector
     if (!primaryService && !inAuthGroup) {
@@ -92,6 +99,22 @@ function RootNavigation() {
     );
   }
 
+  if (status === 'profile-error') {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16, backgroundColor: Colors[colorScheme].background }}>
+        <Text accessibilityRole="alert" style={{ color: Colors[colorScheme].text, textAlign: 'center' }}>
+          We could not load your account profile. Check your connection and try again. If the problem continues, contact support.
+        </Text>
+        <Button title="Try again" onPress={() => void reloadProfile()} />
+        <Button title="Sign out" onPress={() => {
+          void signOut(auth).catch((error: unknown) => {
+            Alert.alert('Could not sign out', error instanceof Error ? error.message : 'Please try again.');
+          });
+        }} />
+      </View>
+    );
+  }
+
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(auth)" />
@@ -114,7 +137,9 @@ export default function RootLayout() {
   return (
     <AppearanceProvider>
       <AuthProvider>
-        <ThemedApp />
+        <UnitProvider>
+          <ThemedApp />
+        </UnitProvider>
       </AuthProvider>
     </AppearanceProvider>
   );

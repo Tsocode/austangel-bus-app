@@ -1,6 +1,6 @@
 # Store release readiness checklist
 
-This checklist reflects the repository state reviewed on November 22, 2026. Items are not marked complete based only on source files or successful compilation.
+This checklist was updated on November 29, 2026; it is not an exhaustive audit. Items are not marked complete based only on source files or successful compilation.
 
 ## Product verification
 
@@ -21,7 +21,10 @@ This checklist reflects the repository state reviewed on November 22, 2026. Item
 ## Privacy, legal, and payments
 
 - [ ] Replace placeholder operator/contact information and publish a reviewed privacy notice and terms.
-- [ ] Define and implement account deletion, data access/correction, child-data consent, retention, and backup deletion processes.
+- [ ] Implement in-app account deletion, including associated personal data and
+  any legally required retention; see Apple's
+  [account deletion guidance](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion).
+- [ ] Define and implement data access/correction, child-data consent, retention, and backup deletion processes.
 - [ ] Set and publish ride fares, cancellation/refund policy, taxes/fees, and customer support process; verify implementation matches the published terms.
 - [ ] Complete platform privacy labels/data safety forms and applicable child/school privacy review.
 - [ ] Add a Stripe webhook/reconciliation process for asynchronous payment and refund outcomes before live payments.
@@ -34,6 +37,16 @@ This checklist reflects the repository state reviewed on November 22, 2026. Item
 
 ## Current known gaps
 
+- School access changes have been tested locally, but the indexes, functions,
+  and RTDB rules still require a coordinated production rollout and backfill.
+- The app lint check passes with native-only dynamic-import warnings.
+- Verify profile-load retry and missing-profile recovery on real devices; users
+  with incomplete account setup currently need support.
+- Online travel booking and payments remain paused; real Stripe test-mode and
+  asynchronous reconciliation checks have not been completed.
+- Personal trip sharing and SOS alerts are unavailable; they must not be
+  advertised until recipients, delivery, and failure handling are implemented
+  and verified. Existing location records from older app versions remain.
 - School GPS is foreground-only and has no offline queue or automatic expiry.
 - There is no self-service account deletion or automatic data-retention cleanup.
 - The privacy/terms drafts require service-owner and legal review.

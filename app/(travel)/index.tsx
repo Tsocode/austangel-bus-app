@@ -3,8 +3,10 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SignOutButton } from '@/components/ui/SignOutButton';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
+import { TRAVEL_BOOKING_ENABLED } from '@/constants/travelBooking';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useAuthContext } from '@/providers/AuthProvider';
 
@@ -63,7 +65,7 @@ export default function TravelDashboard() {
           <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <MaterialIcons name="check-circle" size={23} color={theme.tint} />
             <Text style={[styles.infoCardLabel, { color: theme.icon }]}>Completed</Text>
-            <Text style={[styles.infoCardValue, { color: theme.text }]}>0 trips</Text>
+            <Text style={[styles.infoCardValue, { color: theme.text }]}>--</Text>
           </View>
           <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <MaterialIcons name="star" size={23} color="#D99A21" />
@@ -73,16 +75,19 @@ export default function TravelDashboard() {
           <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <MaterialIcons name="account-balance-wallet" size={23} color="#188B63" />
             <Text style={[styles.infoCardLabel, { color: theme.icon }]}>Wallet</Text>
-            <Text style={[styles.infoCardValue, { color: theme.text }]}>$0.00</Text>
+            <Text style={[styles.infoCardValue, { color: theme.text }]}>Unavailable</Text>
           </View>
         </View>
 
         <View style={[styles.aboutSection, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.aboutTitle, { color: theme.text }]}>Travel made simpler</Text>
           <Text style={[styles.aboutText, { color: theme.icon }]}>
-            Book a ride, follow your trip, and pay securely through the app.
+            {TRAVEL_BOOKING_ENABLED
+              ? 'Book a ride, follow your trip, and pay securely through the app.'
+              : 'Online booking and payments are temporarily unavailable. You can still view existing trips.'}
           </Text>
         </View>
+        <SignOutButton />
       </ScrollView>
     </SafeAreaView>
   );

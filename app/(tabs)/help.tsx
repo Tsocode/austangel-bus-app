@@ -45,7 +45,7 @@ export default function HelpScreen() {
       <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>
         <ThemedText type="subtitle">Route planning and map</ThemedText>
         <Text style={[styles.guideText, { color: palette.textStrong }]}>Expand Plan Your Route and tap either field. Search for a place, use My Current Location, or choose a point on the map. Location permission is requested only when you choose current location; address search and map selection remain available if permission is denied. Swap Locations reverses the endpoints. Plan Route shows distance, estimated time, and a preview when the routing service returns them.</Text>
-        <Text style={[styles.guideText, { color: palette.textStrong }]}>Route planning is a personal preview only. It does not change the school's assigned route or official stops, and the estimate is not live traffic guidance.</Text>
+        <Text style={[styles.guideText, { color: palette.textStrong }]}>Route planning is a personal preview only. It does not change the school&apos;s assigned route or official stops, and the estimate is not live traffic guidance.</Text>
         <Text style={[styles.guideText, { color: palette.textStrong }]}>Use the map search, + and − zoom, current-focus, refresh, and fullscreen controls. Fullscreen bus details can be hidden or shown with the bus button.</Text>
       </ThemedView>
 

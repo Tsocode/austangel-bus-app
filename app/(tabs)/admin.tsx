@@ -58,14 +58,12 @@ export default function AdminToolsScreen() {
   const [isCreatingBus, setIsCreatingBus] = useState(false);
   const [createStatusMessage, setCreateStatusMessage] = useState<string | null>(null);
 
-  const refreshAdminData = useCallback(async () => {
-    setIsLoadingFleet(true);
-    const results = await Promise.allSettled([
+  const loadAdminData = useCallback(() => Promise.allSettled([
       listBuses(),
       listSchoolStaff(),
       listStudentsForAdmin(),
       listRoutes(),
-    ]);
+    ]).then((results) => {
     const failures: string[] = [];
 
     if (results[0].status === 'fulfilled') setFleetBuses(results[0].value);
@@ -85,11 +83,16 @@ export default function AdminToolsScreen() {
     }
     setIsLoadingFleet(false);
     return failures;
-  }, []);
+  }), []);
+
+  const refreshAdminData = async () => {
+    setIsLoadingFleet(true);
+    return loadAdminData();
+  };
 
   useEffect(() => {
-    void refreshAdminData();
-  }, [refreshAdminData]);
+    void loadAdminData();
+  }, [loadAdminData]);
 
   const saveStudentBus = async () => {
     if (!selectedStudent?.parentId) {

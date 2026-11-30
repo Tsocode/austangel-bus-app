@@ -36,8 +36,7 @@ export default function TabLayout() {
   const { role } = useAuthContext();
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;
-  const currentRole: Role = (role ?? 'parent') as Role;
-
+  const currentRole: Role = role === 'driver' || role === 'attendant' || role === 'admin' ? role : 'parent';
   const visibleTabs = VISIBLE_TABS[currentRole];
 
   return (
