@@ -246,6 +246,23 @@ export default function SettingsScreen() {
         </ThemedText>
       </ThemedView>
 
+      <Pressable
+        onPress={() => router.push('/(auth)/select-service')}
+        accessibilityRole="button"
+        accessibilityLabel="Switch between School Transport and Travel services"
+        style={[styles.switchServiceCard, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>
+        <View style={[styles.switchServiceIcon, { backgroundColor: `${theme.tint}18` }]}>
+          <MaterialIcons name="swap-horiz" size={22} color={theme.tint} />
+        </View>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={[styles.switchServiceTitle, { color: palette.textStrong }]}>Switch service</Text>
+          <Text style={{ color: palette.textMuted, fontSize: 13 }}>
+            Currently using {primaryService === 'travel' ? 'Austangel Travel' : 'School Transport'}
+          </Text>
+        </View>
+        <MaterialIcons name="chevron-right" size={24} color={palette.textMuted} />
+      </Pressable>
+
       <ThemedView style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.border }]}>
         <ThemedText type="subtitle">Appearance</ThemedText>
         <View style={[styles.segmented, { backgroundColor: palette.segmentBg }]}>
@@ -534,6 +551,18 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     gap: 6,
   },
+  switchServiceCard: {
+    minHeight: 72,
+    borderRadius: Layout.radius.card,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  switchServiceIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  switchServiceTitle: { fontSize: 15, fontWeight: '700' },
   card: {
     padding: 14,
     borderRadius: Layout.radius.card,

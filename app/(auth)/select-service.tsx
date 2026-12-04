@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -39,11 +39,14 @@ export default function SelectServiceScreen() {
   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;
   const [loading, setLoading] = useState(false);
   const [selectedService, setSelectedService] = useState<ServiceType>(primaryService ?? 'school');
+  const continueInFlight = useRef(false);
 
   const handleContinue = async () => {
+    if (continueInFlight.current) return;
+    continueInFlight.current = true;
     setLoading(true);
     try {
-      await switchService?.(selectedService);
+      await switchService(selectedService);
       if (status === 'authorized') {
         router.replace(selectedService === 'travel' ? '/(travel)' : '/(tabs)');
       } else {
@@ -51,7 +54,25 @@ export default function SelectServiceScreen() {
       }
     } catch (error) {
       console.error('Failed to switch service:', error);
-      Alert.alert('Could not switch service', 'Check your connection and try again.');
+      const code = typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+      const errorMessage = error instanceof Error ? error.message : '';
+      let userMessage = 'Your previous service and account permissions are unchanged. Please try again.';
+      if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+        userMessage = 'We could not save this service choice. Your roles and permissions were not changed. Try again; if it continues, contact support.';
+      } else if (code === 'account/profile-not-found' || code === 'not-found' || errorMessage === 'Account profile not found.') {
+        userMessage = 'We could not find your account profile. Sign out, sign in again, and try switching once more.';
+      } else if (code === 'unavailable' || code === 'network-request-failed' || code === 'firestore/unavailable') {
+        userMessage = 'Austangel could not reach Firebase. Check your connection; your previous service is still active.';
+      } else if (code === 'deadline-exceeded' || errorMessage.toLowerCase().includes('timed out')) {
+        userMessage = 'Saving this choice took too long. Your previous service is still active; check your connection and try again.';
+      } else if (errorMessage === 'A service change is already in progress.') {
+        userMessage = 'Your service change is already being saved. Please wait a moment.';
+      }
+      Alert.alert('Could not switch service', userMessage);
+    } finally {
+      continueInFlight.current = false;
       setLoading(false);
     }
   };

@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // Assumed data model:
-    // users/{uid}: id, email, role, primaryService, schoolRole, travelRole,
+    // users/{uid}: id, email, role, primaryService, preferredService, schoolRole, travelRole,
     //   displayName, firstName, lastName, phoneNumber, photoURL, assignedBusId,
     //   childIds, fleetId, travelGroupIds, verificationStatus, licenseNumber,
     //   createdAt, updatedAt.
@@ -45,6 +45,19 @@ service cloud.firestore {
     function unchangedOptionalField(before, after, field) {
       return ((field in before) == (field in after)) &&
         (!(field in before) || after[field] == before[field]);
+    }
+    function validPreferredServiceUpdate(uid) {
+      return signedIn() && request.auth.uid == uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['preferredService','updatedAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasAny(['preferredService']) &&
+        request.resource.data.preferredService in ['school','travel'] &&
+        request.resource.data.updatedAt is number &&
+        unchangedOptionalField(resource.data, request.resource.data, 'id') &&
+        unchangedOptionalField(resource.data, request.resource.data, 'email') &&
+        unchangedOptionalField(resource.data, request.resource.data, 'role') &&
+        unchangedOptionalField(resource.data, request.resource.data, 'primaryService') &&
+        unchangedOptionalField(resource.data, request.resource.data, 'schoolRole') &&
+        unchangedOptionalField(resource.data, request.resource.data, 'travelRole');
     }
     function roleIs(value) { return profileRoleIs(value); }
     // Admin authorization comes from a server-issued Firebase custom claim.
@@ -93,13 +106,14 @@ service cloud.firestore {
     }
     function validUser(data, uid) {
       return data.keys().hasOnly([
-          'id','email','role','primaryService','schoolRole','travelRole','firstName',
+          'id','email','role','primaryService','preferredService','schoolRole','travelRole','firstName',
           'lastName','displayName','phoneNumber','photoURL','assignedBusId','childIds',
           'fleetId','travelGroupIds','verificationStatus','licenseNumber','createdAt','updatedAt'
         ]) && data.keys().hasAll(['id','email','role','primaryService','displayName','createdAt']) &&
         data.id == uid && isString(data.email, 320) && isString(data.displayName, 120) &&
         data.role in ['parent','driver','attendant','admin','passenger'] &&
         data.primaryService in ['school','travel'] &&
+        (!('preferredService' in data) || data.preferredService in ['school','travel']) &&
         (!('schoolRole' in data) || data.schoolRole == null || data.schoolRole in ['parent','driver','attendant','admin']) &&
         (!('travelRole' in data) || data.travelRole == null || data.travelRole in ['passenger','driver']) &&
         (!('verificationStatus' in data) || data.verificationStatus == null ||
@@ -329,10 +343,12 @@ service cloud.firestore {
         (!('verificationStatus' in request.resource.data) || request.resource.data.verificationStatus != 'verified');
       allow update: if signedIn() && request.auth.uid == uid && validUser(request.resource.data, uid) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'primaryService','firstName','lastName','displayName','phoneNumber','photoURL','updatedAt'
+          'firstName','lastName','displayName','phoneNumber','photoURL','updatedAt'
         ]) && unchangedOptionalField(resource.data, request.resource.data, 'role') &&
+        unchangedOptionalField(resource.data, request.resource.data, 'primaryService') &&
         unchangedOptionalField(resource.data, request.resource.data, 'schoolRole') &&
         unchangedOptionalField(resource.data, request.resource.data, 'travelRole');
+      allow update: if validPreferredServiceUpdate(uid);
       allow update: if isAdmin() && validUser(request.resource.data, uid);
       allow delete: if isAdmin();
 

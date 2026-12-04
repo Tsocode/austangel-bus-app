@@ -1,14 +1,14 @@
 const React = require('react');
 const { onAuthStateChanged } = require('firebase/auth');
 const { auth } = require('../services/firebase');
-const { getUserProfile, updateUserPrimaryService, waitForSignupProfileSetup } = require('../services/firestore/users');
+const { getUserProfile, updateUserPreferredService, waitForSignupProfileSetup } = require('../services/firestore/users');
 const { AuthProvider } = require('../providers/AuthProvider');
 
 jest.mock('firebase/auth', () => ({ onAuthStateChanged: jest.fn() }));
 jest.mock('../services/firebase', () => ({ auth: { currentUser: null } }));
 jest.mock('../services/firestore/users', () => ({
   getUserProfile: jest.fn(),
-  updateUserPrimaryService: jest.fn(),
+  updateUserPreferredService: jest.fn(),
   waitForSignupProfileSetup: jest.fn(),
 }));
 
@@ -33,8 +33,10 @@ function setup(existingProfile = null) {
     .mockReturnValueOnce(['school', setPrimaryService]);
   jest.spyOn(React, 'useRef')
     .mockReturnValueOnce({ current: null })
+    .mockReturnValueOnce({ current: false })
     .mockReturnValueOnce({ current: 0 });
   jest.spyOn(React, 'useEffect').mockImplementation((effect) => { effect(); });
+  jest.spyOn(React, 'useCallback').mockImplementation((callback) => callback);
   jest.spyOn(React, 'useMemo').mockImplementation((create) => create());
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   const provider = AuthProvider({ children: null });
@@ -56,7 +58,7 @@ test('a failed or missing profile does not authorize or create a guessed profile
   expect(setStatus.mock.calls.filter(([status]) => status === 'profile-error')).toHaveLength(2);
   expect(setStatus).not.toHaveBeenCalledWith('authorized');
   expect(setProfile).toHaveBeenLastCalledWith(null);
-  expect(updateUserPrimaryService).not.toHaveBeenCalled();
+  expect(updateUserPreferredService).not.toHaveBeenCalled();
 });
 
 test('retry authorizes with the actual profile once the read succeeds', async () => {
@@ -68,6 +70,17 @@ test('retry authorizes with the actual profile once the read succeeds', async ()
 
   expect(setStatus).toHaveBeenLastCalledWith('authorized');
   expect(setProfile).toHaveBeenLastCalledWith(profile);
+});
+
+test('reload restores the saved service preference without changing the role scope', async () => {
+  getUserProfile.mockResolvedValueOnce({ ...profile, preferredService: 'travel' });
+  const { setPrimaryService, setProfile, value } = setup();
+
+  await value.reloadProfile();
+
+  expect(setPrimaryService).toHaveBeenCalledWith('travel');
+  expect(setProfile).toHaveBeenCalledWith({ ...profile, preferredService: 'travel' });
+  expect(profile.primaryService).toBe('school');
 });
 
 test('an old profile request cannot overwrite a newer sign-in', async () => {
@@ -91,10 +104,41 @@ test('an old profile request cannot overwrite a newer sign-in', async () => {
 });
 
 test('a failed service update does not switch the local profile', async () => {
-  updateUserPrimaryService.mockRejectedValueOnce(new Error('offline'));
+  updateUserPreferredService.mockRejectedValueOnce(new Error('offline'));
   const { setProfile, setPrimaryService, value } = setup(profile);
 
   await expect(value.switchService('travel')).rejects.toThrow('offline');
   expect(setProfile).not.toHaveBeenCalled();
   expect(setPrimaryService).not.toHaveBeenCalled();
+});
+
+test('a successful service switch changes only the preference, preserving the role scope', async () => {
+  updateUserPreferredService.mockResolvedValueOnce(undefined);
+  const { setProfile, setPrimaryService, value } = setup(profile);
+
+  await value.switchService('travel');
+
+  expect(updateUserPreferredService).toHaveBeenCalledWith(user.uid, 'travel');
+  expect(setPrimaryService).toHaveBeenCalledWith('travel');
+  expect(setProfile).toHaveBeenCalledWith(expect.any(Function));
+  const updateProfile = setProfile.mock.calls[0][0];
+  expect(updateProfile(profile)).toEqual({ ...profile, preferredService: 'travel' });
+  expect(profile.primaryService).toBe('school');
+});
+
+test('concurrent service switches are rejected while the first save is pending', async () => {
+  let completeSave;
+  updateUserPreferredService.mockImplementationOnce(() => new Promise((resolve) => { completeSave = resolve; }));
+  const { value, setProfile, setPrimaryService } = setup(profile);
+
+  const firstSwitch = value.switchService('travel');
+  await Promise.resolve();
+  await expect(value.switchService('school')).rejects.toThrow('A service change is already in progress.');
+  expect(updateUserPreferredService).toHaveBeenCalledTimes(1);
+  expect(setProfile).not.toHaveBeenCalled();
+  expect(setPrimaryService).not.toHaveBeenCalled();
+
+  completeSave();
+  await firstSwitch;
+  expect(setPrimaryService).toHaveBeenCalledWith('travel');
 });

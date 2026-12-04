@@ -29,6 +29,13 @@ async function seed() {
         createdAt: 1, updatedAt: 1, childIds: [], travelGroupIds: [], ...profile,
       });
     }
+    // Legacy accounts can predate newer optional profile fields and contain
+    // historical keys. A preference-only update must keep those fields intact.
+    await setDoc(doc(db, 'users', 'legacy-parent'), {
+      id: 'legacy-parent', email: 'legacy-parent@test.invalid', displayName: 'Legacy parent',
+      role: 'parent', primaryService: 'school', schoolRole: 'parent', createdAt: 1,
+      legacyNote: 'preserve-me',
+    });
     await setDoc(doc(db, 'users', 'parent', 'children', 'child-1'), {
       id: 'child-1', firstName: 'Test', lastName: 'Child', guardianIds: ['parent'], defaultBusId: null,
     });
@@ -78,6 +85,44 @@ async function run() {
     const travelDriverDb = env.authenticatedContext('travelDriver').firestore();
     const adminProfileDb = env.authenticatedContext('adminProfileOnly').firestore();
     const adminDb = env.authenticatedContext('server-admin', { role: 'admin' }).firestore();
+    const legacyParentDb = env.authenticatedContext('legacy-parent').firestore();
+    const unauthenticatedDb = env.unauthenticatedContext().firestore();
+
+    // Service selection is an owner-only preference; it does not grant or
+    // remove role permissions and is independent of profile completeness.
+    for (const [uid, database] of [
+      ['parent', parentDb], ['driver', driverDb], ['attendant', attendantDb],
+      ['passenger', passengerDb], ['travelDriver', travelDriverDb], ['adminProfileOnly', adminProfileDb],
+    ]) {
+      const before = (await getDoc(doc(database, `users/${uid}`))).data();
+      const nextService = before.preferredService === 'travel' ? 'school' : 'travel';
+      await assertSucceeds(updateDoc(doc(database, `users/${uid}`), {
+        preferredService: nextService, updatedAt: 2,
+      }));
+      await assertSucceeds(updateDoc(doc(database, `users/${uid}`), {
+        preferredService: before.primaryService, updatedAt: 3,
+      }));
+      const after = (await getDoc(doc(database, `users/${uid}`))).data();
+      if (after.primaryService !== before.primaryService || after.role !== before.role ||
+          after.schoolRole !== before.schoolRole || after.travelRole !== before.travelRole) {
+        throw new Error(`Service preference changed protected role fields for ${uid}`);
+      }
+    }
+    await assertSucceeds(updateDoc(doc(legacyParentDb, 'users/legacy-parent'), {
+      preferredService: 'travel', updatedAt: 2,
+    }));
+    const legacyAfter = (await getDoc(doc(legacyParentDb, 'users/legacy-parent'))).data();
+    if (legacyAfter.legacyNote !== 'preserve-me' || legacyAfter.childIds !== undefined || legacyAfter.primaryService !== 'school') {
+      throw new Error('Preference update did not preserve the legacy profile fields');
+    }
+    await assertSucceeds(updateDoc(doc(legacyParentDb, 'users/legacy-parent'), {
+      preferredService: 'school', updatedAt: 3,
+    }));
+    await assertFails(updateDoc(doc(unauthenticatedDb, 'users/parent'), { preferredService: 'travel', updatedAt: 3 }));
+    await assertFails(updateDoc(doc(otherParentDb, 'users/parent'), { preferredService: 'travel', updatedAt: 3 }));
+    await assertFails(updateDoc(doc(driverDb, 'users/driver'), { preferredService: 'admin', updatedAt: 3 }));
+    await assertFails(updateDoc(doc(driverDb, 'users/driver'), { primaryService: 'travel', updatedAt: 3 }));
+    await assertFails(updateDoc(doc(driverDb, 'users/driver'), { preferredService: 'travel', role: 'passenger', updatedAt: 3 }));
 
     await assertSucceeds(getDoc(doc(parentDb, 'users/parent/children/child-1')));
     await assertFails(getDoc(doc(otherParentDb, 'users/parent/children/child-1')));
@@ -126,7 +171,7 @@ async function run() {
       latitude: 1, longitude: 2, updatedAt: 3, speed: 45,
     }));
 
-    console.log('Firebase rule checks passed: parent ownership, assigned school staff, assignment restrictions, server-issued admin claim, passenger trip isolation, verified driver availability, server-only booking creation, and driver/admin-only school speed access.');
+    console.log('Firebase rule checks passed: service preference switching for all seeded roles, legacy profile preservation, immutable role scope, owner-only preference writes, parent ownership, assigned school staff, assignment restrictions, server-issued admin claim, passenger trip isolation, verified driver availability, server-only booking creation, and driver/admin-only school speed access.');
   } finally {
     await env.cleanup();
   }

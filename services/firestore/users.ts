@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
 
 import { AustangelUser, ServiceType } from '@/models/user';
 import { db } from '@/services/firebase';
@@ -41,6 +41,7 @@ export async function getUserProfile(uid: string): Promise<AustangelUser | null>
     email: data.email ?? '',
     role: data.role,
     primaryService: data.primaryService,
+    preferredService: data.preferredService,
     schoolRole: data.schoolRole,
     travelRole: data.travelRole,
     firstName: data.firstName,
@@ -67,6 +68,7 @@ export async function upsertUserProfile(user: AustangelUser): Promise<void> {
     email: user.email,
     role: user.role,
     primaryService: user.primaryService ?? 'school',
+    preferredService: user.preferredService ?? user.primaryService ?? 'school',
     schoolRole: user.schoolRole ?? null,
     travelRole: user.travelRole ?? null,
     firstName: user.firstName ?? null,
@@ -101,9 +103,23 @@ export async function updateUserDisplayName(uid: string, displayName: string): P
   });
 }
 
-export async function updateUserPrimaryService(uid: string, primaryService: ServiceType): Promise<void> {
-  await updateDoc(doc(db, USERS_COLLECTION, uid), {
-    primaryService,
-    updatedAt: Date.now(),
+export async function updateUserPreferredService(uid: string, preferredService: ServiceType): Promise<void> {
+  const ref = doc(db, USERS_COLLECTION, uid);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) {
+      const error = new Error('Account profile not found.') as Error & { code: string };
+      error.code = 'account/profile-not-found';
+      throw error;
+    }
+
+    const data = snapshot.data();
+    const currentPreference = data.preferredService ?? data.primaryService ?? 'school';
+    if (currentPreference === preferredService) return;
+
+    transaction.update(ref, {
+      preferredService,
+      updatedAt: Date.now(),
+    });
   });
 }

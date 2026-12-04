@@ -33,6 +33,7 @@ export default function TravelLayout() {
   return (
     <Tabs
       screenOptions={{
+        animation: 'fade',
         headerShown: true,
         headerStyle: { backgroundColor: theme.colors.card },
         headerTintColor: theme.colors.primary,
@@ -77,7 +78,11 @@ export default function TravelLayout() {
         />
       ))}
       {HIDDEN_ROUTES.map((name) => (
-        <Tabs.Screen key={name} name={name} options={{ href: null }} />
+        <Tabs.Screen
+          key={name}
+          name={name}
+          options={{ href: null, ...(name === 'pickup-location' ? { title: 'My pickup point' } : {}) }}
+        />
       ))}
     </Tabs>
   );

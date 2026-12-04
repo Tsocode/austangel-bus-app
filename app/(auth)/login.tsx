@@ -130,7 +130,7 @@ export default function AuthLandingScreen() {
           'Sign-in timed out. Check your connection and make sure Firebase is reachable.'
         );
         // Root navigation opens the dashboard after the profile is loaded.
-        await switchService?.(selectedService);
+        await switchService(selectedService);
       } else {
         const finishProfileSetup = beginSignupProfileSetup();
         try {
@@ -144,6 +144,7 @@ export default function AuthLandingScreen() {
             email: credential.user.email ?? email.trim(),
             role,
             primaryService: selectedService,
+            preferredService: selectedService,
             schoolRole: selectedService === 'travel' ? undefined : role as SchoolRole,
             travelRole: selectedService === 'travel' ? role as TravelRole : undefined,
             firstName,
@@ -151,7 +152,7 @@ export default function AuthLandingScreen() {
             displayName: displayName || credential.user.email || 'Austangel User',
             createdAt: Date.now(),
           }), 'Profile setup timed out. Your account was created, but setup could not finish.', 15_000);
-          await switchService?.(selectedService);
+          await switchService(selectedService);
         } finally {
           finishProfileSetup();
         }

@@ -1,10 +1,8 @@
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
-import { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert } from 'react-native';
-
+import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AustangelUser, UserRole, ServiceType } from '@/models/user';
 import { auth } from '@/services/firebase';
-import { getUserProfile, updateUserPrimaryService, waitForSignupProfileSetup } from '@/services/firestore/users';
+import { getUserProfile, updateUserPreferredService, waitForSignupProfileSetup } from '@/services/firestore/users';
 
 type AuthStatus = 'idle' | 'loading' | 'authorized' | 'unauthorized' | 'profile-error';
 const PROFILE_REQUEST_TIMEOUT_MS = 10_000;
@@ -23,7 +21,7 @@ interface AuthContextValue {
   role: UserRole | null;
   reloadProfile: () => Promise<void>;
   primaryService?: ServiceType;
-  switchService?: (service: ServiceType) => Promise<void>;
+  switchService: (service: ServiceType) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -41,7 +39,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<AustangelUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [primaryService, setPrimaryService] = useState<ServiceType>('school');
-  const preferredService = useRef<ServiceType | null>(null);
+  const pendingServicePreference = useRef<ServiceType | null>(null);
+  const serviceSwitchInFlight = useRef(false);
   const profileRequestId = useRef(0);
 
   const loadProfile = async (firebaseAccount: FirebaseUser) => {
@@ -61,19 +60,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Account profile not found.');
       }
 
-      const service = preferredService.current ?? userProfile.primaryService ?? 'school';
-      const activeProfile = { ...userProfile, primaryService: service };
-      setProfile(activeProfile);
+      const service = pendingServicePreference.current ?? userProfile.preferredService ?? userProfile.primaryService ?? 'school';
+      setProfile(userProfile);
       setPrimaryService(service);
-      if (userProfile.primaryService !== service) {
-        void withTimeout(
-          updateUserPrimaryService(userProfile.id, service),
-          'Saving the service selection timed out.'
-        ).catch((error) => {
-          console.warn('Could not save the selected service:', error);
-          Alert.alert('Service preference not saved', 'Your selection may not be remembered. Check your connection and try again.');
-        });
-      }
       setStatus('authorized');
     } catch (error) {
       if (!isCurrentRequest()) return;
@@ -93,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       } else {
         profileRequestId.current += 1;
-        preferredService.current = null;
+        pendingServicePreference.current = null;
         setFirebaseUser(null);
         setProfile(null);
         setStatus('unauthorized');
@@ -106,17 +95,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const switchService = async (service: ServiceType) => {
-    if (profile && profile.primaryService !== service) {
-      await withTimeout(updateUserPrimaryService(profile.id, service), 'Saving the service selection timed out.');
+  const switchService = useCallback(async (service: ServiceType) => {
+    if (serviceSwitchInFlight.current) {
+      throw new Error('A service change is already in progress.');
     }
-    preferredService.current = service;
-    setPrimaryService(service);
-    if (profile) {
-      const nextProfile = { ...profile, primaryService: service };
-      setProfile(nextProfile);
+    serviceSwitchInFlight.current = true;
+    try {
+      const signedInUser = auth.currentUser;
+      if (signedInUser) {
+        const persistedService = profile?.preferredService ?? profile?.primaryService;
+        if (persistedService !== service) {
+          await withTimeout(
+            updateUserPreferredService(signedInUser.uid, service),
+            'Saving the service selection timed out.'
+          );
+        }
+      }
+
+      pendingServicePreference.current = service;
+      setPrimaryService(service);
+      setProfile((current) => current ? { ...current, preferredService: service } : current);
+    } finally {
+      serviceSwitchInFlight.current = false;
     }
-  };
+  }, [profile]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -132,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [status, firebaseUser, profile, primaryService]
+    [status, firebaseUser, profile, primaryService, switchService]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

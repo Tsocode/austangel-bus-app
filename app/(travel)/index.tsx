@@ -22,7 +22,8 @@ export default function TravelDashboard() {
   const theme = Colors[colorScheme];
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;
-  const isDriver = profile?.travelRole === 'driver' || profile?.role === 'driver';
+  const isDriver = profile?.travelRole === 'driver' ||
+    (profile?.role === 'driver' && profile.primaryService === 'travel');
 
   useEffect(() => {
     if (!profile?.id) return;
@@ -66,7 +67,7 @@ export default function TravelDashboard() {
         <View style={[styles.actionsContainer, isWideWeb && styles.webActions]}>
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: theme.surface, borderColor: theme.border, width: isWideWeb ? '48.5%' : '100%' }]}
-            onPress={() => router.push('/(travel)/pickup-location')}
+            onPress={() => router.navigate('/(travel)/pickup-location')}
             activeOpacity={0.8}
             accessibilityRole="button">
             <View style={[styles.iconContainer, { backgroundColor: theme.surfaceMuted }]}>
@@ -81,7 +82,7 @@ export default function TravelDashboard() {
 
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: theme.surface, borderColor: theme.border, width: isWideWeb ? '48.5%' : '100%' }]}
-            onPress={() => router.push('/(travel)/book-appointment')}
+            onPress={() => router.navigate('/(travel)/book-appointment')}
             activeOpacity={0.8}
             accessibilityRole="button">
             <View style={[styles.iconContainer, { backgroundColor: theme.surfaceMuted }]}>
@@ -96,7 +97,7 @@ export default function TravelDashboard() {
 
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: theme.surface, borderColor: theme.border, width: isWideWeb ? '48.5%' : '100%' }]}
-            onPress={() => router.push('/(travel)/monitor-trip')}
+            onPress={() => router.navigate('/(travel)/monitor-trip')}
             activeOpacity={0.8}
             accessibilityRole="button">
             <View style={[styles.iconContainer, { backgroundColor: theme.surfaceMuted }]}>

@@ -15,7 +15,8 @@ export interface AustangelUser {
   email: string;
   
   // Service & Role Management
-  primaryService?: ServiceType;           // Which service user typically uses
+  primaryService?: ServiceType;           // Legacy role scope; never changed by service switching
+  preferredService?: ServiceType;         // Last selected app experience; never grants permissions
   schoolRole?: SchoolRole;                // School transport role
   travelRole?: TravelRole;                // Vehicle & travel role
   

@@ -1,25 +1,18 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
-import { useAuthContext } from '@/providers/AuthProvider';
 
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { status, primaryService } = useAuthContext();
   const colorScheme = useColorScheme() ?? 'light';
   const theme = Colors[colorScheme];
   const { width } = useWindowDimensions();
   const isWideWeb = Platform.OS === 'web' && width >= Layout.desktopBreakpoint;
-
-  useEffect(() => {
-    if (status === 'authorized') router.replace(primaryService === 'travel' ? '/(travel)' : '/(tabs)');
-  }, [status, primaryService, router]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>

@@ -4,6 +4,7 @@ This checklist was updated on December 4, 2026; it is not an exhaustive audit. I
 
 ## Product verification
 
+- [ ] Follow the [iPhone holistic test runbook](docs/IPHONE_HOLISTIC_TEST_RUNBOOK.md) with disposable role accounts; capture screenshots only at its evidence checkpoints and record each result as pass, fail, or blocked.
 - [ ] Run account creation, sign-in, role-specific navigation, and sign-out on iOS and Android builds.
 - [ ] Verify school bus assignment, foreground GPS, live map updates, roster visibility, check-in writes, and speed visibility with separate parent/driver/attendant/admin accounts. School speed now uses a driver/admin-only Realtime Database path; verify parent and attendant screens do not show it after refreshing the app.
 - [ ] Verify travel booking, fare display, Stripe test payment, cancellation/refund behavior, and driver tracking on physical devices.

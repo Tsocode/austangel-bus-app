@@ -1,8 +1,8 @@
-import { getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { getDoc, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
 
 import {
   beginSignupProfileSetup,
-  updateUserPrimaryService,
+  updateUserPreferredService,
   upsertUserProfile,
   waitForSignupProfileSetup,
 } from '@/services/firestore/users';
@@ -10,6 +10,7 @@ import {
 jest.mock('firebase/firestore', () => ({
   doc: jest.fn(() => ({ path: 'users/user-1' })),
   getDoc: jest.fn(),
+  runTransaction: jest.fn(),
   setDoc: jest.fn(),
   updateDoc: jest.fn(),
 }));
@@ -53,11 +54,26 @@ describe('user profile setup', () => {
   });
 
   it('updates the service without rewriting protected profile fields', async () => {
-    await updateUserPrimaryService('user-1', 'travel');
-    expect(updateDoc).toHaveBeenCalledWith(
+    const transaction = { get: jest.fn(), update: jest.fn() };
+    transaction.get.mockResolvedValue({ exists: () => true, data: () => ({ primaryService: 'school' }) });
+    jest.mocked(runTransaction).mockImplementation(async (_db, operation) => operation(transaction as never) as never);
+
+    await updateUserPreferredService('user-1', 'travel');
+
+    expect(transaction.update).toHaveBeenCalledWith(
       expect.anything(),
-      { primaryService: 'travel', updatedAt: expect.any(Number) }
+      { preferredService: 'travel', updatedAt: expect.any(Number) }
     );
+    expect(updateDoc).not.toHaveBeenCalled();
     expect(getDoc).not.toHaveBeenCalled();
+  });
+
+  it('fails safely when a user profile is missing instead of creating one', async () => {
+    const transaction = { get: jest.fn().mockResolvedValue({ exists: () => false }), update: jest.fn() };
+    jest.mocked(runTransaction).mockImplementation(async (_db, operation) => operation(transaction as never) as never);
+
+    await expect(updateUserPreferredService('user-1', 'travel')).rejects.toMatchObject({ code: 'account/profile-not-found' });
+    expect(transaction.update).not.toHaveBeenCalled();
+    expect(setDoc).not.toHaveBeenCalled();
   });
 });
