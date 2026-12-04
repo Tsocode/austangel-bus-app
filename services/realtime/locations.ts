@@ -1,4 +1,4 @@
-import { onValue, ref, set, Unsubscribe } from 'firebase/database';
+import { onValue, ref, set, update, Unsubscribe } from 'firebase/database';
 
 import { realtimeDb } from '@/services/firebase';
 
@@ -6,7 +6,11 @@ export interface LiveLocation {
   latitude: number;
   longitude: number;
   heading?: number;
-  speed?: number;
+  updatedAt: number;
+}
+
+export interface LiveVehicleSpeed {
+  speed: number;
   updatedAt: number;
 }
 
@@ -33,4 +37,28 @@ export async function updateLiveLocation(busId: string, location: LiveLocation):
     ...location,
     updatedAt: location.updatedAt ?? Date.now(),
   });
+}
+
+export function subscribeToLiveVehicleSpeed(
+  busId: string,
+  callback: (speed: LiveVehicleSpeed | null) => void
+): Unsubscribe {
+  const speedRef = ref(realtimeDb, `liveVehicleSpeeds/${busId}`);
+  return onValue(speedRef, (snapshot) => {
+    const value = snapshot.val();
+    callback(value ? value as LiveVehicleSpeed : null);
+  });
+}
+
+export async function updateLiveVehicleSpeed(busId: string, speed: LiveVehicleSpeed): Promise<void> {
+  await set(ref(realtimeDb, `liveVehicleSpeeds/${busId}`), speed);
+}
+
+export async function clearLiveVehicleSpeed(busId: string): Promise<void> {
+  await set(ref(realtimeDb, `liveVehicleSpeeds/${busId}`), null);
+}
+
+/** Remove speed fields written by older app versions from the shared location node. */
+export async function clearEmbeddedLiveVehicleSpeed(busId: string): Promise<void> {
+  await update(ref(realtimeDb, `${ROOT}/${busId}`), { speed: null });
 }

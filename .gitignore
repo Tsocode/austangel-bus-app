@@ -51,3 +51,6 @@ app-example
 # Firebase Cloud Functions - Node.js only, do not bundle into mobile app
 functions/lib/
 functions/node_modules/
+
+# Local-only secrets; do not commit
+.local-secrets/

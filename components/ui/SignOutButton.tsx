@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { signOut } from 'firebase/auth';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -14,6 +14,15 @@ export function SignOutButton() {
 
   const handleSignOut = async () => {
     if (isSigningOut) return;
+    const shouldSignOut = Platform.OS === 'web'
+      ? globalThis.confirm('Sign out of Austangel?')
+      : await new Promise<boolean>((resolve) => {
+          Alert.alert('Sign out?', 'You will need to sign in again to use Austangel.', [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Sign out', style: 'destructive', onPress: () => resolve(true) },
+          ], { cancelable: true, onDismiss: () => resolve(false) });
+        });
+    if (!shouldSignOut) return;
     setIsSigningOut(true);
     try {
       await signOut(auth);

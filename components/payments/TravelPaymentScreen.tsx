@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { TravelTrip } from '@/models/travel-trip';
+import { getTravelVehicleModelLabel } from '@/constants/travelVehicles';
 import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { Layout } from '@/constants/Layout';
@@ -139,7 +140,7 @@ function PaymentFlow({ tripId }: { tripId: string }) {
             <Summary label="Pickup" value={trip.pickupLocation.address} color={theme.text} />
             <Summary label="Dropoff" value={trip.dropoffLocation.address} color={theme.text} />
             <Summary label="Scheduled" value={new Date(trip.scheduledTime ?? trip.requestedTime).toLocaleString()} color={theme.text} />
-            <Summary label="Ride class" value={trip.serviceClass ?? 'Standard'} color={theme.text} />
+            <Summary label="Car preference" value={getTravelVehicleModelLabel(trip.vehicleModel)} color={theme.text} />
           </View>
           <View style={styles.totalRow}>
             <Text style={[styles.totalLabel, { color: theme.text }]}>Total</Text>

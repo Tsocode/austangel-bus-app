@@ -343,6 +343,19 @@ export async function cancelTrip(tripId: string, reason?: string) {
   }
 }
 
+export type TravelTripContact = {
+  displayName: string;
+  phoneNumber: string | null;
+  email: string | null;
+};
+
+/** Contact details are returned by the server only to participants in an accepted trip. */
+export async function getTravelTripContact(tripId: string): Promise<TravelTripContact> {
+  const getContact = httpsCallable<{ tripId: string }, TravelTripContact>(functions, 'getTravelTripContact');
+  const response = await getContact({ tripId });
+  return response.data;
+}
+
 /**
  * Update driver availability status
  */

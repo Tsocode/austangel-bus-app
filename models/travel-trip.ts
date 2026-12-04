@@ -1,6 +1,8 @@
 export type TripStatus = 'requested' | 'assigned' | 'accepted' | 'in_progress' | 'completed' | 'cancelled';
 export type TripType = 'airport' | 'chauffeur' | 'tourism' | 'corporate' | 'wedding' | 'other';
+/** Legacy pricing field retained for reading older trip records. */
 export type TravelServiceClass = 'standard' | 'comfort' | 'premium';
+export type { TravelVehicleModel } from '@/constants/travelVehicles';
 export type TravelPaymentStatus = 'unpaid' | 'paid' | 'failed' | 'refund_pending' | 'refunded';
 
 export interface TravelLocation {
@@ -14,7 +16,9 @@ export interface TravelBookingInput {
   pickupLocation: TravelLocation;
   dropoffLocation: TravelLocation;
   passengers: number;
-  serviceClass: TravelServiceClass;
+  /** Deprecated for new requests; accepted for older app versions. */
+  serviceClass?: TravelServiceClass;
+  vehicleModel?: import('@/constants/travelVehicles').TravelVehicleModel;
   scheduledTime: number;
 }
 
@@ -59,6 +63,7 @@ export interface TravelTrip {
   estimatedDistanceKm?: number;
   currency?: string;
   serviceClass?: TravelServiceClass;
+  vehicleModel?: import('@/constants/travelVehicles').TravelVehicleModel;
   paymentStatus?: TravelPaymentStatus;
   paymentIntentId?: string;
   refundId?: string;

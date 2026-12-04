@@ -9,8 +9,9 @@ export default ({ config }) => {
 
   return {
     ...config,
-    name: 'austangel',
-    slug: 'austangel',
+    name: 'Austangel',
+    owner: 'austangelapps-team',
+    slug: 'austangelapp',
     version: '1.0.0',
     orientation: 'portrait',
     icon: './assets/images/icon.png',
@@ -25,7 +26,7 @@ export default ({ config }) => {
       package: 'com.tsocode.austangel',
       adaptiveIcon: {
         foregroundImage: './assets/images/adaptive-icon.png',
-        backgroundColor: '#ffffff',
+        backgroundColor: '#102128',
       },
       edgeToEdgeEnabled: true,
     },
@@ -53,7 +54,7 @@ export default ({ config }) => {
           image: './assets/images/splash-icon.png',
           imageWidth: 200,
           resizeMode: 'contain',
-          backgroundColor: '#ffffff',
+          backgroundColor: '#102128',
         },
       ],
     ],
@@ -63,7 +64,7 @@ export default ({ config }) => {
     extra: {
       ...config.extra,
       eas: {
-        projectId: '3778bb84-a6a0-4df5-945e-bbd566ff5134',
+        projectId: 'b21bf538-ad6e-417d-bc69-45747b9c9bfc',
       },
       expoPublicFirebaseApiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
       expoPublicFirebaseAuthDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
@@ -71,6 +72,8 @@ export default ({ config }) => {
       expoPublicFirebaseStorageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
       expoPublicFirebaseMessagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
       expoPublicFirebaseAppId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+      expoPublicSupportEmail: process.env.EXPO_PUBLIC_SUPPORT_EMAIL,
+      expoPublicSupportPhone: process.env.EXPO_PUBLIC_SUPPORT_PHONE,
       expoPublicGoogleMapsAndroidApiKey: useGoogleMaps ? androidMapsKey : undefined,
       expoPublicGoogleMapsIosApiKey: useGoogleMaps ? iosMapsKey : undefined,
       expoPublicGoogleMapsWebApiKey: useGoogleMaps ? webMapsKey : undefined,

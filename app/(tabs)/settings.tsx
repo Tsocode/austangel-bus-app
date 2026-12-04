@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { AccordionSection } from '@/components/ui/AccordionSection';
+import { SupportContactCard } from '@/components/contact/SupportContactCard';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -16,7 +17,10 @@ import { DistanceUnit } from '@/utils/units';
 import { promoteToAdminSecure } from '@/services/adminPromotion';
 import { auth, functions } from '@/services/firebase';
 import { httpsCallable } from 'firebase/functions';
+import { EmailAuthProvider, getIdTokenResult, reauthenticateWithCredential, signOut } from 'firebase/auth';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { SignOutButton } from '@/components/ui/SignOutButton';
 
 const APPEARANCE_OPTIONS = [
   { label: 'System', value: 'system' },
@@ -30,6 +34,7 @@ const UNIT_OPTIONS = [
 ] as const;
 
 export default function SettingsScreen() {
+  const router = useRouter();
   const { preference, setPreference } = useThemePreference();
   const { profile, primaryService, reloadProfile } = useAuthContext();
   const { unit, ready: unitReady, setUnit } = useDistanceUnit();
@@ -37,7 +42,11 @@ export default function SettingsScreen() {
   const [adminCode, setAdminCode] = useState('');
   const [showAdminCode, setShowAdminCode] = useState(false);
   const [isPromotingToAdmin, setIsPromotingToAdmin] = useState(false);
+  const [adminClaimVerified, setAdminClaimVerified] = useState(false);
   const [isRebuildingAccessMaps, setIsRebuildingAccessMaps] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [notificationPreferences, setNotificationPreferences] = useState({
     tripUpdates: true,
     delayAlerts: true,
@@ -62,6 +71,7 @@ export default function SettingsScreen() {
     segmentActive: isDark ? theme.border : theme.text,
     toggleTrack: isDark ? theme.border : theme.surfaceMuted,
   };
+  const isProfileAdmin = profile?.role === 'admin' || profile?.schoolRole === 'admin';
 
   useEffect(() => {
     let active = true;
@@ -118,11 +128,40 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    const user = auth.currentUser;
+    if (!user?.email || !deletePassword || isDeletingAccount) return;
+    setIsDeletingAccount(true);
+    try {
+      const credential = EmailAuthProvider.credential(user.email, deletePassword);
+      await reauthenticateWithCredential(user, credential);
+      await user.getIdToken(true);
+      const deleteAccount = httpsCallable(functions, 'deleteMyAccount');
+      await deleteAccount();
+      setDeletePassword('');
+      await AsyncStorage.multiRemove([
+        `settings:trip-updates:${user.uid}`,
+        `settings:delay-alerts:${user.uid}`,
+        `settings:weekly-summary:${user.uid}`,
+      ]);
+      await signOut(auth);
+      router.replace('/(auth)/login');
+    } catch (error) {
+      console.error('Account deletion failed:', error);
+      Alert.alert(
+        'Could not delete account',
+        error instanceof Error ? error.message : 'Please check your password and connection, then try again.'
+      );
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
+
   /**
    * Admin promotion is verified by the callable Cloud Function.
    */
   const handlePromoteToAdmin = async () => {
-    if (!adminCode.trim()) {
+    if (!isProfileAdmin && !adminCode.trim()) {
       Alert.alert('Empty Code', 'Please enter an admin promotion code.');
       return;
     }
@@ -140,19 +179,23 @@ export default function SettingsScreen() {
     setIsPromotingToAdmin(true);
 
     try {
-      // The callable verifies the code on the server and sets the custom claim.
-      const result = await promoteToAdminSecure(adminCode);
+      // Existing server-approved admins can restore their custom claim without
+      // re-entering the promotion secret. New promotions still require it.
+      const result = await promoteToAdminSecure(isProfileAdmin ? '' : adminCode);
 
       if (result.success) {
-        // Backend already updated the user role in Firestore
-        await auth.currentUser?.getIdToken(true).catch((refreshError) => {
-          console.warn('Admin access was granted, but the ID token could not refresh:', refreshError);
-        });
-        // Reload profile to reflect the changes
+        const user = auth.currentUser;
+        if (!user) throw new Error('Your sign-in session ended. Sign in again and retry.');
+        const tokenResult = await getIdTokenResult(user, true);
+        if (tokenResult.claims.role !== 'admin') {
+          setAdminClaimVerified(false);
+          throw new Error('The server did not return the admin access claim. Please retry once, then contact support if it continues.');
+        }
+        setAdminClaimVerified(true);
         await reloadProfile().catch((refreshError) => {
-          console.warn('Admin access was granted, but the profile could not refresh:', refreshError);
+          console.warn('Admin access was refreshed, but the profile could not refresh:', refreshError);
         });
-        Alert.alert('Admin access granted', 'Your role is active. Reopen the app or sign in again if admin features do not appear yet.');
+        Alert.alert('Admin access ready', 'Secure admin access is refreshed. You can now sync existing Firebase access.');
         setAdminCode('');
         setShowAdminCode(false);
       } else {
@@ -161,7 +204,7 @@ export default function SettingsScreen() {
       }
     } catch (error: any) {
       console.error('Admin promotion error:', error);
-      Alert.alert('Error', 'An error occurred during admin promotion. Please try again.');
+      Alert.alert('Could not refresh admin access', error instanceof Error ? error.message : 'Check your connection and try again.');
     } finally {
       setIsPromotingToAdmin(false);
     }
@@ -320,32 +363,34 @@ export default function SettingsScreen() {
         {primaryService === 'school' && (
           <View style={{ marginTop: 12, gap: 10 }}>
             <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-              {profile?.role === 'admin'
-                ? 'Enter the admin code to refresh secure server access.'
+              {isProfileAdmin
+                ? 'Your admin profile is already approved. Refresh secure server access without an admin code.'
                 : 'Have an admin code? Enter it below to request admin access.'}
             </Text>
-            <View style={[styles.adminCodeInput, { borderColor: palette.border, backgroundColor: theme.background }]}>
-              <TextInput
-                placeholder="Enter admin code"
-                secureTextEntry={!showAdminCode}
-                value={adminCode}
-                onChangeText={setAdminCode}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="done"
-                style={[styles.input, { color: palette.textStrong }]}
-                placeholderTextColor={palette.textMuted}
-              />
-              <Pressable
-                onPress={() => setShowAdminCode(!showAdminCode)}
-                style={{ padding: 8 }}>
-                <MaterialIcons
-                  name={showAdminCode ? 'visibility-off' : 'visibility'}
-                  size={18}
-                  color={palette.textMuted}
+            {!isProfileAdmin && (
+              <View style={[styles.adminCodeInput, { borderColor: palette.border, backgroundColor: theme.background }]}>
+                <TextInput
+                  placeholder="Enter admin code"
+                  secureTextEntry={!showAdminCode}
+                  value={adminCode}
+                  onChangeText={setAdminCode}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  style={[styles.input, { color: palette.textStrong }]}
+                  placeholderTextColor={palette.textMuted}
                 />
-              </Pressable>
-            </View>
+                <Pressable
+                  onPress={() => setShowAdminCode(!showAdminCode)}
+                  style={{ padding: 8 }}>
+                  <MaterialIcons
+                    name={showAdminCode ? 'visibility-off' : 'visibility'}
+                    size={18}
+                    color={palette.textMuted}
+                  />
+                </Pressable>
+              </View>
+            )}
             <Pressable
               style={[styles.adminButton, { backgroundColor: isPromotingToAdmin ? '#94a3b8' : theme.tint }]}
               onPress={handlePromoteToAdmin}
@@ -355,18 +400,18 @@ export default function SettingsScreen() {
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
                 <Text style={styles.adminButtonText}>
-                  {profile?.role === 'admin' ? 'Refresh Admin Access' : 'Verify & Promote to Admin'}
+                  {isProfileAdmin ? 'Refresh Admin Access' : 'Verify & Promote to Admin'}
                 </Text>
               )}
             </Pressable>
           </View>
         )}
-        {profile?.role === 'admin' && (
+        {isProfileAdmin && (
           <View style={{ marginTop: 8, gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <MaterialIcons name="verified" size={16} color="#16a34a" />
-              <Text style={{ color: '#16a34a', fontWeight: '600', fontSize: 13 }}>
-                Admin Access Enabled
+              <MaterialIcons name={adminClaimVerified ? 'verified' : 'info-outline'} size={16} color={adminClaimVerified ? '#16a34a' : '#d97706'} />
+              <Text style={{ color: adminClaimVerified ? '#16a34a' : '#d97706', fontWeight: '600', fontSize: 13 }}>
+                {adminClaimVerified ? 'Secure Admin Access Ready' : 'Admin profile found · refresh access above'}
               </Text>
             </View>
             <Pressable
@@ -380,7 +425,75 @@ export default function SettingsScreen() {
             </Pressable>
           </View>
         )}
+        <SignOutButton />
+        <Pressable
+          onPress={() => router.push('/privacy')}
+          accessibilityRole="link"
+          style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
+          <Text style={{ color: theme.tint, textDecorationLine: 'underline', fontWeight: '600' }}>Read the privacy notice</Text>
+        </Pressable>
+        <View style={[styles.deleteAccountCard, { borderColor: '#b91c1c' }]}>
+          <Text style={{ color: '#b91c1c', fontSize: 16, fontWeight: '700' }}>Delete account</Text>
+          <Text style={{ color: palette.textMuted, lineHeight: 20 }}>
+            Permanently deletes your sign-in and account profile, saved pickup, child roster entries, account-linked check-ins, driver profile, and this device’s account-specific notification settings. Completed passenger booking records are deleted. Some payment-provider records may remain under the provider’s retention requirements. Active trips must be finished or cancelled first. This cannot be undone.
+          </Text>
+          {profile?.role === 'admin' && (
+            <Text style={{ color: '#b91c1c', lineHeight: 20 }}>
+              Administrator accounts must have access transferred before deletion. Contact the service owner to arrange that safely.
+            </Text>
+          )}
+          {!showDeleteAccount ? (
+            <Pressable
+              style={[styles.deleteAccountButton, { borderColor: '#b91c1c' }]}
+              onPress={() => setShowDeleteAccount(true)}
+              accessibilityRole="button">
+              <Text style={{ color: '#b91c1c', fontWeight: '700' }}>Continue to account deletion</Text>
+            </Pressable>
+          ) : (
+            <View style={{ gap: 10 }}>
+              <Text style={{ color: palette.textMuted }}>
+                Confirm your identity by entering your Austangel account password.
+              </Text>
+              <TextInput
+                value={deletePassword}
+                onChangeText={setDeletePassword}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="password"
+                placeholder="Account password"
+                placeholderTextColor={palette.textMuted}
+                editable={!isDeletingAccount}
+                style={[styles.input, styles.deletePasswordInput, { color: palette.textStrong, borderColor: palette.border, backgroundColor: theme.background }]}
+                accessibilityLabel="Account password for deletion confirmation"
+              />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Pressable
+                  style={[styles.deleteAccountButton, { borderColor: palette.border, flex: 1 }]}
+                  onPress={() => { setShowDeleteAccount(false); setDeletePassword(''); }}
+                  disabled={isDeletingAccount}>
+                  <Text style={{ color: palette.textStrong, fontWeight: '700' }}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.deleteAccountButton, { backgroundColor: '#b91c1c', borderColor: '#b91c1c', flex: 1, opacity: isDeletingAccount || !deletePassword ? 0.6 : 1 }]}
+                  onPress={handleDeleteAccount}
+                  disabled={isDeletingAccount || !deletePassword}
+                  accessibilityRole="button">
+                  {isDeletingAccount ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontWeight: '700' }}>Permanently delete</Text>}
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </View>
       </AccordionSection>
+
+      <SupportContactCard
+        backgroundColor={palette.cardBg}
+        borderColor={palette.border}
+        textColor={palette.textStrong}
+        mutedColor={palette.textMuted}
+        tint={theme.tint}
+      />
 
       {__DEV__ ? (
         <AccordionSection title="Developer" subtitle="Diagnostics and development tools" icon="build-circle" borderColor={palette.border} backgroundColor={palette.cardBg} textColor={palette.textStrong} mutedColor={palette.textMuted} tintColor={theme.tint}>
@@ -486,5 +599,27 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: '700',
     fontSize: 14,
+  },
+  deleteAccountCard: {
+    marginTop: 18,
+    padding: 14,
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+  },
+  deleteAccountButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deletePasswordInput: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderRadius: 10,
   },
 });

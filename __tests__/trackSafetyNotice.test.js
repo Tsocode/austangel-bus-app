@@ -29,7 +29,7 @@ test('tracking does not offer unimplemented SOS or personal sharing controls', (
   let stateIndex = 0;
   jest.spyOn(React, 'useState').mockImplementation((initial) => {
     const index = stateIndex++;
-    return [index === 4 ? false : typeof initial === 'function' ? initial() : initial, jest.fn()];
+    return [index === 5 ? false : typeof initial === 'function' ? initial() : initial, jest.fn()];
   });
   jest.spyOn(React, 'useRef').mockImplementation((value) => ({ current: value }));
   jest.spyOn(React, 'useMemo').mockImplementation((create) => create());

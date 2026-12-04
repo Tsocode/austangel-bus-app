@@ -38,7 +38,7 @@ import { useDistanceUnit } from '@/providers/UnitProvider';
 import { formatDistance, formatSpeed } from '@/utils/units';
 import { getBus, listBuses, listBusesForParent, listBusesForSchoolStaff, updateBusDriver } from '@/services/firestore/buses';
 import { getRoute } from '@/services/firestore/routes';
-import { LiveLocation, subscribeToLiveLocation } from '@/services/realtime/locations';
+import { LiveLocation, LiveVehicleSpeed, subscribeToLiveLocation, subscribeToLiveVehicleSpeed } from '@/services/realtime/locations';
 
 // ============================================================================
 // CAREFUL: Conditionally load react-native-maps for native only (not web)
@@ -105,6 +105,7 @@ const ROUTE_PLACEHOLDER: Route = {
 export default function TrackScreen() {
   const { role, profile } = useAuthContext();
   const { unit } = useDistanceUnit();
+  const canViewSchoolVehicleSpeed = role === 'driver' || role === 'admin';
   const colorScheme = useColorScheme() ?? 'light';
   const isDark = colorScheme === 'dark';
   const theme = Colors[colorScheme];
@@ -127,6 +128,10 @@ export default function TrackScreen() {
   const [selectedBusId, setSelectedBusId] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(ROUTE_PLACEHOLDER);
   const [liveLocation, setLiveLocation] = useState<LiveLocation | null>(null);
+  const [liveVehicleSpeedState, setLiveVehicleSpeedState] = useState<{
+    busId: string;
+    speed: LiveVehicleSpeed | null;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditingDriver, setIsEditingDriver] = useState(false);
   const [driverDraft, setDriverDraft] = useState('');
@@ -154,6 +159,9 @@ export default function TrackScreen() {
   const [showFullscreenStatus, setShowFullscreenStatus] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
+  const liveVehicleSpeed = selectedBusId && liveVehicleSpeedState?.busId === selectedBusId
+    ? liveVehicleSpeedState.speed
+    : null;
   const [destinationSearch, setDestinationSearch] = useState('');
   const mapRef = useRef<MapViewInstance | null>(null);
   const setMapRef = useCallback((map: MapViewInstance | null) => { mapRef.current = map; }, []);
@@ -188,6 +196,8 @@ export default function TrackScreen() {
   }, [routeStops]);
 
   const lastUpdatedAt = liveLocation?.updatedAt ?? null;
+  const hasFreshSchoolSpeed = canViewSchoolVehicleSpeed && liveVehicleSpeed != null &&
+    clockNow - liveVehicleSpeed.updatedAt <= 30_000;
   const isStale = lastUpdatedAt ? clockNow - lastUpdatedAt > 2 * 60 * 1000 : false;
   const busStatus = liveLocation ? (isStale ? 'GPS signal lost' : 'Bus live') : 'Waiting for GPS';
   const busStatusColor = liveLocation ? (isStale ? '#d97706' : '#16a34a') : '#64748b';
@@ -308,6 +318,11 @@ export default function TrackScreen() {
         return last && haversineDistanceMeters(last, next) < 10 ? previous : [...previous, next];
       });
     });
+    const unsubscribeSpeed = canViewSchoolVehicleSpeed
+      ? subscribeToLiveVehicleSpeed(selectedBusId, (speed) => {
+          setLiveVehicleSpeedState({ busId: selectedBusId, speed });
+        })
+      : undefined;
 
     const applyRoute = (nextRoute: Route) => {
       setRoute(nextRoute);
@@ -330,8 +345,9 @@ export default function TrackScreen() {
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeSpeed?.();
     };
-  }, [selectedBusId, buses, role, profile?.assignedBusId]);
+  }, [selectedBusId, buses, role, profile?.assignedBusId, canViewSchoolVehicleSpeed]);
 
   useEffect(() => {
     busCoordinate.setValue({
@@ -834,7 +850,7 @@ export default function TrackScreen() {
               </View>
               <Text style={[styles.fullscreenStatusDetails, { color: palette.textMuted }]} numberOfLines={1}>
                 {selectedBus?.driverName ? `Driver: ${selectedBus.driverName}  ·  ` : ''}
-                {liveLocation?.speed != null ? `${formatSpeed(liveLocation.speed, unit)}  ·  ` : ''}
+                {hasFreshSchoolSpeed && liveVehicleSpeed ? `${formatSpeed(liveVehicleSpeed.speed, unit)}  ·  ` : ''}
                 {lastUpdatedAt ? `Updated ${formatAge(lastUpdatedAt)}` : 'Awaiting first location'}
               </Text>
             </View>
@@ -1031,10 +1047,10 @@ export default function TrackScreen() {
               <Text style={[styles.statusBadgeText, { color: busStatusColor }]}>{busStatus}</Text>
             </View>
           </View>
-          {liveLocation?.speed != null ? (
+          {hasFreshSchoolSpeed && liveVehicleSpeed ? (
             <View style={styles.speedBadge}>
               <MaterialIcons name="speed" size={17} color={theme.tint} />
-              <Text style={[styles.speedBadgeText, { color: palette.textStrong }]}>{formatSpeed(liveLocation.speed, unit)}</Text>
+              <Text style={[styles.speedBadgeText, { color: palette.textStrong }]}>{formatSpeed(liveVehicleSpeed.speed, unit)}</Text>
             </View>
           ) : null}
         </View>

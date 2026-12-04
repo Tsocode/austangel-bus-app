@@ -10,7 +10,7 @@ jest.mock('@/hooks/useColorScheme', () => ({
   useColorScheme: () => 'dark',
 }));
 
-describe('Settings shortcut', () => {
+describe('School service switch shortcut', () => {
   const push = jest.fn();
 
   beforeEach(() => {
@@ -24,13 +24,12 @@ describe('Settings shortcut', () => {
     expect(SettingsButton({})).toBeNull();
   });
 
-  it('navigates to Settings from another screen', () => {
+  it('keeps service switching while leaving Settings to the tab bar', () => {
     jest.mocked(usePathname).mockReturnValue('/explore');
 
-    const toolbar = SettingsButton({});
-    const settingsButton = toolbar?.props.children[1];
-    expect(settingsButton.props.accessibilityLabel).toBe('Open settings');
-    settingsButton.props.onPress();
-    expect(push).toHaveBeenCalledWith('/settings');
+    const switchButton = SettingsButton({});
+    expect(switchButton?.props.accessibilityLabel).toBe('Switch service');
+    switchButton?.props.onPress();
+    expect(push).toHaveBeenCalledWith('/(auth)/select-service');
   });
 });

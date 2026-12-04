@@ -24,7 +24,7 @@ const SERVICES: { id: ServiceType; title: string; description: string; icon: 'di
     title: 'Travel & rides',
     description: TRAVEL_BOOKING_ENABLED
       ? 'Book rides, follow trips, and manage your transportation needs.'
-      : 'View existing trips. Online booking is temporarily unavailable.',
+      : 'Plan routes and get fare estimates. Ride requests and payments are currently turned off.',
     icon: 'directions-car',
     iconColor: '#188B63',
   },

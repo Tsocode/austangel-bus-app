@@ -1,337 +1,53 @@
-# Terms of Service
+# Austangel Service Terms — Draft for owner and legal review
 
-**Austangel Bus App**  
-Last Updated: November 2026
+**Status: Draft; do not publish or use as a binding agreement yet.** The legal operator, monitored support contact, applicable jurisdiction, and final service/safety terms are not confirmed. These terms must be reviewed by the operator and qualified counsel and reconciled with any school or transportation contract.
 
-## 1. Acceptance of Terms
+## 1. Operator and contact
 
-By downloading, installing, or using the Austangel Bus App ("App"), you agree to be bound by these Terms of Service. If you do not agree to these terms, do not use the App.
+The service is operated by **[owner must provide exact legal person or entity name]** (“Austangel,” “we,” or “us”). For account, trip, safety, or privacy support, contact **[owner must provide a monitored email address or phone number]**. Do not publish until these details work and are monitored.
 
-We reserve the right to modify these terms at any time. Your continued use of the App constitutes acceptance of changes.
+## 2. Who may use the service
 
-## 2. Service Description
+Accounts are intended for adults. A parent or guardian may enter child roster information only when authorized to do so. Children must not create accounts or use the app independently. Drivers, attendants, and administrators may use role-specific features only when authorized and assigned by the service operator or participating school.
 
-Austangel Bus App provides:
-- **School Transportation**: Real-time bus tracking, student check-in management
-- **Ride Booking**: On-demand ride services with driver coordination
-- **Admin Tools**: Route management, driver/student administration
-- **Driver Tools**: Trip management, location sharing, check-in recording
+Users must provide accurate account information, protect their credentials, and use only the records and features they are authorized to access. Do not enter real child or student information until the operator and school have established the required notices, consent/authorization, access controls, and retention arrangements.
 
-The App is provided "as-is" for transportation coordination purposes.
+## 3. School transportation features
 
-## 3. User Accounts
+School features may display bus/route information, assigned rosters, trip status, attendance/check-in records, and current driver location and speed to authorized roles. Tracking is foreground-only and depends on an active trip, app activity, location permission, network access, and device GPS. Location, speed, maps, and estimates can be delayed, inaccurate, or unavailable. The app is a coordination aid; it is not an emergency service or a replacement for direct supervision, school procedures, or driver judgment.
 
-### 3.1 Account Registration
+Use of student data must follow the participating school's instructions and any written agreement with the operator. Each school and the operator must define their responsibilities and applicable privacy requirements before using real student data.
 
-To use the App, you must:
-- Create an account with accurate information
-- Maintain a valid email address
-- Choose an appropriate role (Parent, Driver, Attendant, Admin)
-- Keep your password confidential
-- Notify us immediately of unauthorized access
+## 4. Travel features, cars, fares, and payment
 
-### 3.2 Age Requirements
+The travel area may allow users to save or pin pickup/drop-off places, select an available vehicle model, and view trip information. **Online travel booking and payments are currently paused.** Until the operator re-enables them and publishes the relevant fare, service area, cancellation/refund terms, taxes/fees, and support process, the app does not confirm a ride, driver, vehicle, fare, or payment. A displayed vehicle preference is not a guarantee of availability.
 
-- Users must be at least 18 years old, OR
-- Parents/guardians must create accounts for minors
-- Users under 13 (children) cannot have direct accounts
+When payment is enabled, payment information is handled by the identified payment provider under its terms. The app is designed to retain trip and payment status and provider identifiers rather than card numbers or security codes.
 
-### 3.3 Account Termination
+## 5. Contacting support or a trip participant
 
-We may terminate accounts that:
-- Violate these terms
-- Engage in fraudulent activity
-- Pose safety risks
-- Are inactive for 12 months (notification required)
+The app does not provide in-app chat. If contact details are available, the user may choose to open their device's phone, SMS, WhatsApp, or email app. The chosen provider handles that communication. Contacting a driver or passenger is not a substitute for emergency services.
 
-The current app does not provide self-service account deletion. Contact the service operator using the current store listing or organization contact channel to request account or data deletion. The operator must publish and follow a defined retention and deletion policy before launch; see the [Privacy Notice](PRIVACY_POLICY.md).
+## 6. Location permission and device requirements
 
-## 4. User Responsibilities
+Location is used only for features that need it, such as a user-requested current-location selection or foreground driver tracking during an active trip. Users can deny or revoke location access in device settings; tracking features may then be unavailable. The app does not currently upload driver GPS in the background or queue tracking updates while offline.
 
-### 4.1 Parents
+## 7. Account deletion
 
-You agree to:
-- Supervise minors' use of the App
-- Provide accurate information about your children
-- Review location data and trip information regularly
-- Report suspicious activity immediately
-- Maintain account security
+Users can request account deletion in **Settings → Account → Delete account**. Recent password verification is required; accounts with active trips must finish or cancel those trips first. Administrator access must be transferred before an administrator account can be deleted. Deletion removes or de-identifies the account-linked records described in the [Privacy Notice](PRIVACY_POLICY.md), subject to operational, school-record, payment-provider, and legal retention requirements. The Privacy Notice must identify the actual retention schedule before publication.
 
-### 4.2 Drivers
+## 8. Privacy
 
-You agree to:
-- Maintain a valid driver's license and insurance
-- Follow all traffic laws and safety regulations
-- Provide accurate location updates
-- Conduct vehicle inspections as required
-- Report any incidents or safety concerns
-- Not operate vehicle under influence of drugs/alcohol
-- Maintain professional conduct
+The [Austangel Privacy Notice](PRIVACY_POLICY.md) explains the app's current data handling and service providers. Users may contact the operator about account information or privacy requests once the published contact details are configured. No advertising or sale of personal information is currently part of the app source; store disclosures must reflect the exact submitted build and configured SDKs.
 
-### 4.3 Attendants
+## 9. Safety, misuse, and service availability
 
-You agree to:
-- Accurately record student check-ins/check-outs
-- Maintain professional conduct with students and families
-- Report incidents immediately
-- Assist with student safety during transit
-- Follow company protocols
+Do not use the app while driving in a way that distracts you. Do not misuse location, contact, roster, or attendance information, attempt to access another person's account, or use the service outside an authorized transportation purpose. The operator may suspend access to protect users, records, or service integrity. Features may be unavailable or changed; the app does not guarantee uninterrupted service or successful delivery of a location update or contact action.
 
-### 4.4 Admins
+## 10. Terms requiring owner and counsel review
 
-You agree to:
-- Use admin tools only for legitimate business purposes
-- Protect student and driver data confidentiality
-- Not grant unauthorized admin access
-- Document all administrative actions
-- Comply with data protection regulations
+**Governing law and dispute process:** [Owner and qualified counsel must define]<br>
+**Liability and warranty terms:** [Owner and qualified counsel must review]<br>
+**Effective date:** [Set after approval and publication]
 
-## 5. Service Availability & Limitations
-
-### 5.1 "As-Is" Service
-
-The App is provided "as-is" without warranties:
-- We do not guarantee continuous, uninterrupted service
-- Technical issues may cause temporary outages
-- Features may be updated or changed
-- Service availability depends on internet connectivity
-
-### 5.2 Liability Limitations
-
-**TO THE MAXIMUM EXTENT PERMITTED BY LAW**, Austangel is not liable for:
-- Indirect, incidental, or consequential damages
-- Loss of data, revenue, or business
-- Service interruptions
-- Delays in transportation
-- Third-party actions or services
-- Minor damages under $100 USD
-
-**Our total liability does not exceed the fees paid for the service (if any) in the past 12 months.**
-
-### 5.3 Service Interruptions
-
-We are not liable for:
-- Server maintenance and updates
-- Internet outages
-- Hardware failures
-- Natural disasters
-- Government actions
-- Unforeseen circumstances beyond our control
-
-## 6. Location Tracking & Safety
-
-### 6.1 Location Data
-
-- Real-time location is provided for transportation coordination only
-- Location data is not guaranteed to be 100% accurate
-- GPS delays or inaccuracies may occur
-- Do not rely solely on location data for immediate safety decisions
-
-### 6.2 Safety Responsibility
-
-Parents, drivers, and attendants remain responsible for:
-- Actual supervision and care of children
-- Safe driving practices
-- Immediate response to emergencies
-- Contacting local authorities for critical situations
-- Verifying vehicle movements independently if needed
-
-**Austangel app is a coordination tool, not a replacement for active supervision.**
-
-## 7. Payment & Ride Booking
-
-### 7.1 Ride Pricing
-
-The app calculates a fare from server-configured pricing and an estimated straight-line distance factor. The amount displayed before payment is the amount submitted to Stripe, subject to any required taxes or other disclosed charges. The code does not currently calculate demand pricing or road-route distance. The service operator must publish the applicable prices and cancellation/refund terms before launch.
-
-### 7.2 Payment Processing
-
-- Payment is presented through Stripe PaymentSheet and processed by Stripe.
-- The app stores trip/payment status and Stripe PaymentIntent identifiers; it does not intentionally store card numbers or security codes.
-- Payment processing is subject to Stripe's terms and privacy notice.
-
-### 7.3 Cancellation Policy
-
-Cancellation and refund behavior depends on the current app flow and payment state. Do not rely on the prior fixed 2-hour/50%/no-show terms: those rules are not implemented as a complete policy in this codebase. The service operator must set and publish its policy before accepting live payments.
-
-## 8. Prohibited Conduct
-
-You agree NOT to:
-
-**General**:
-- Violate any laws or regulations
-- Impersonate others or misrepresent identity
-- Collect or use others' data without consent
-- Interfere with app functionality
-- Reverse-engineer or hack the App
-- Use bots, scripts, or automated tools
-
-**Safety & Conduct**:
-- Threaten, harass, or abuse other users
-- Engage in discrimination or hate speech
-- Drive under the influence
-- Refuse to follow safety protocols
-- Engage in illegal activities
-- Sexually exploit or abuse anyone
-
-**Data & Security**:
-- Share passwords or account access
-- Use others' payment methods
-- Attempt to access others' data
-- Create multiple fraudulent accounts
-- Manipulate reviews or ratings
-
-**Violations** result in immediate account suspension and potential legal action.
-
-## 9. Intellectual Property
-
-### 9.1 App Ownership
-
-The App, including all code, design, and content, is owned by Austangel. You may not:
-- Copy or modify the App
-- Create derivative works
-- Distribute or resell the App
-- Remove copyright notices
-
-### 9.2 License Grant
-
-We grant you a limited, non-exclusive license to use the App personally. This license:
-- Is non-transferable
-- May be revoked anytime
-- Does not include resale rights
-- Requires compliance with these terms
-
-## 10. Third-Party Services
-
-The App integrates with:
-- **Google Maps**: Map and location services
-- **Firebase/Google Cloud**: Data storage and authentication
-- **Payment Processors**: Secure payment processing
-
-We are not responsible for:
-- Third-party service outages
-- Changes to third-party services
-- Third-party privacy practices
-- Third-party terms of service
-
-## 11. Limitation of Warranties
-
-**THE APP IS PROVIDED "AS-IS" WITHOUT WARRANTIES OF ANY KIND:**
-- We do not warrant the App is error-free
-- We do not warrant the App meets your needs
-- We do not warrant uninterrupted service
-- We do not warrant accurate location data
-
-**USE AT YOUR OWN RISK.**
-
-## 12. Indemnification
-
-You agree to indemnify and hold harmless Austangel from:
-- Claims arising from your use of the App
-- Violations of these terms
-- Violations of laws
-- Infringement of others' rights
-- Your breach of these terms
-
-## 13. Dispute Resolution
-
-### 13.1 Informal Resolution
-
-Before legal action:
-- Contact us at disputes@austangelbus.com
-- Describe the issue clearly
-- Provide relevant documentation
-- Wait 30 days for our response
-
-### 13.2 Binding Arbitration
-
-If unresolved:
-- Disputes are resolved through binding arbitration
-- Arbitration is conducted by JAMS
-- Conducted in [Your State/Country]
-- Each party bears own costs
-- Exceptions: injunctive relief and small claims
-
-### 13.3 Governing Law
-
-These terms are governed by [Your State/Country] law, without regard to conflict of law principles.
-
-## 14. Emergency & Safety Procedures
-
-### 14.1 If a Child is Missing
-
-1. Immediately contact local law enforcement (911)
-2. Do NOT rely only on the App to locate your child
-3. Notify Austangel support
-4. Provide detailed information to authorities
-
-### 14.2 If a Driver is Incapacitated
-
-1. Contact emergency services (911)
-2. If safe, attempt to alert nearby drivers or authorities
-3. The App does not provide real-time monitoring
-4. Manual intervention by authorities is necessary
-
-### 14.3 Accidents or Incidents
-
-- Report to emergency services immediately
-- Provide incident details to Austangel admin
-- Document incident with photos/notes
-- Provide statement to authorities if required
-
-## 15. Privacy & Data Protection
-
-Your privacy is governed by our Privacy Policy. By using the App, you consent to:
-- Collection of location data
-- Use of data for service improvement
-- Sharing with service providers as outlined
-- Retention of data as specified
-
-## 16. Changes to Terms
-
-We may modify these terms anytime. We will:
-- Post changes in the App
-- Notify you of material changes
-- Update the "Last Updated" date
-
-Continued use after changes constitutes acceptance.
-
-## 17. Termination
-
-We may terminate your access:
-- Immediately for safety concerns
-- For violations of these terms
-- For fraudulent activity
-- For non-payment (if applicable)
-
-Your obligations under these terms survive termination.
-
-## 18. Contact & Support
-
-For questions about these terms:
-
-**Email**: legal@austangelbus.com  
-**Support Email**: support@austangelbus.com  
-**Phone**: [Your Support Phone]  
-**Address**: [Your Company Address]  
-
-We will respond within 30 days.
-
----
-
-## Key Points Summary
-
-✓ **You own your account** - secure your password  
-✓ **We provide transportation coordination** - not live supervision  
-✓ **Safety is shared responsibility** - emergency services must be contacted  
-✓ **Data is protected** - encryption and secure storage  
-✓ **Violations have consequences** - suspension or legal action  
-✓ **Service provided as-is** - limited liability for outages  
-
----
-
-**Version**: 1.0  
-**Effective Date**: November 2026  
-**Last Updated**: November 21, 2026
-
-By using the Austangel Bus App, you acknowledge you have read, understood, and agree to be bound by these Terms of Service.
+These draft terms are not a substitute for legal advice. Do not publish until the operator identity, support contact, jurisdiction, privacy notice, school agreements, and enabled travel/payment terms are confirmed.

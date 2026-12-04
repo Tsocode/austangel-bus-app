@@ -13,6 +13,8 @@ import { Bus } from '@/models/bus';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
 import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
+import { formatSpeed } from '@/utils/units';
+import { useDistanceUnit } from '@/providers/UnitProvider';
 import { getBus, listBusesForSchoolStaff } from '@/services/firestore/buses';
 import {
   BusRosterStudent,
@@ -23,7 +25,7 @@ import {
   subscribeToBusTrips,
   subscribeToTripCheckins,
 } from '@/services/firestore/school';
-import { updateLiveLocation } from '@/services/realtime/locations';
+import { clearEmbeddedLiveVehicleSpeed, clearLiveVehicleSpeed, updateLiveLocation, updateLiveVehicleSpeed } from '@/services/realtime/locations';
 
 type Coordinate = { latitude: number; longitude: number };
 
@@ -31,11 +33,13 @@ export default function DriverToolsScreen() {
   const { profile, role, status } = useAuthContext();
   const colorScheme = useColorScheme() ?? 'light';
   const theme = Colors[colorScheme];
+  const { unit } = useDistanceUnit();
   const [bus, setBus] = useState<Bus | null>(null);
   const [roster, setRoster] = useState<BusRosterStudent[]>([]);
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
   const [checkinState, setCheckinState] = useState<{ tripId: string; items: Checkin[] } | null>(null);
   const [location, setLocation] = useState<Coordinate | null>(null);
+  const [speedState, setSpeedState] = useState<{ tripId: string; speedKmh: number } | null>(null);
   const [locationStatus, setLocationStatus] = useState('Location is shared while a school trip is active.');
   const [loadedAssignment, setLoadedAssignment] = useState<string | null>(null);
   const [isSavingCheckin, setIsSavingCheckin] = useState(false);
@@ -49,6 +53,7 @@ export default function DriverToolsScreen() {
   const isLoading = loadedAssignment !== assignmentKey;
   const activeTripId = activeTrip?.id;
   const currentBusId = bus?.id;
+  const speedKmh = activeTripId && speedState?.tripId === activeTripId ? speedState.speedKmh : null;
   const isDriver = role === 'driver';
   const isAttendant = role === 'attendant';
   const assignedBus = useMemo(() => bus, [bus]);
@@ -147,14 +152,25 @@ export default function DriverToolsScreen() {
         const publish = (coords: Location.LocationObjectCoords) => {
           if (cancelled) return;
           const next = { latitude: coords.latitude, longitude: coords.longitude };
+          const nextSpeedKmh = coords.speed != null && Number.isFinite(coords.speed) && coords.speed >= 0
+            ? coords.speed * 3.6
+            : null;
           setLocation(next);
+          if (activeTripId) {
+            setSpeedState(nextSpeedKmh == null ? null : { tripId: activeTripId, speedKmh: nextSpeedKmh });
+          }
           setLocationStatus(`GPS active · ${new Date().toLocaleTimeString()}`);
-          void updateLiveLocation(currentBusId, {
-            ...next,
-            ...(coords.heading == null || coords.heading < 0 || coords.heading > 360 ? {} : { heading: coords.heading }),
-            ...(coords.speed == null ? {} : { speed: Math.max(0, coords.speed * 3.6) }),
-            updatedAt: Date.now(),
-          }).catch((error) => {
+          const updatedAt = Date.now();
+          void Promise.all([
+            updateLiveLocation(currentBusId, {
+              ...next,
+              ...(coords.heading == null || coords.heading < 0 || coords.heading > 360 ? {} : { heading: coords.heading }),
+              updatedAt,
+            }),
+            nextSpeedKmh == null
+              ? clearLiveVehicleSpeed(currentBusId)
+              : updateLiveVehicleSpeed(currentBusId, { speed: nextSpeedKmh, updatedAt }),
+          ]).catch((error) => {
             console.error('Could not publish live school bus GPS:', error);
             setLocationStatus('GPS is on, but the bus location could not be sent. Check your connection.');
           });
@@ -179,6 +195,19 @@ export default function DriverToolsScreen() {
       if (locationSubscription.current === subscription) locationSubscription.current = null;
     };
   }, [isLoading, isDriver, activeTripId, currentBusId, staffId]);
+
+  useEffect(() => {
+    if (!isTripActive) {
+      if (isDriver && currentBusId) {
+        void Promise.all([
+          clearLiveVehicleSpeed(currentBusId),
+          clearEmbeddedLiveVehicleSpeed(currentBusId),
+        ]).catch((error) =>
+          console.warn('Could not clear stale school bus speed:', error)
+        );
+      }
+    }
+  }, [isTripActive, isDriver, currentBusId]);
 
   const handleTripToggle = async () => {
     if (!staffId || !assignedBus) {
@@ -256,6 +285,12 @@ export default function DriverToolsScreen() {
               {isDriver ? <View style={styles.section}>
                 <Text style={[styles.sectionTitle, { color: theme.text }]}>School trip GPS</Text>
                 <Text style={[styles.sectionHint, { color: theme.icon }]}>{isTripActive ? locationStatus : 'Start the trip to share continuous GPS with parents and the school.'}</Text>
+                {isTripActive && speedKmh != null ? (
+                  <View style={[styles.speedBadge, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
+                    <Text style={[styles.speedLabel, { color: theme.icon }]}>Current GPS speed</Text>
+                    <Text style={[styles.speedValue, { color: theme.text }]}>{formatSpeed(speedKmh, unit)}</Text>
+                  </View>
+                ) : null}
                 <Button title={isTripActive ? 'End Trip' : 'Start Trip'} onPress={handleTripToggle} color={theme.tint} />
               </View> : null}
 
@@ -301,6 +336,9 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 17, fontWeight: '700' },
   sectionValue: { fontSize: 16, fontWeight: '600' },
   sectionHint: { fontSize: 13, lineHeight: 19 },
+  speedBadge: { alignSelf: 'flex-start', minWidth: 150, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: 10, gap: 2 },
+  speedLabel: { fontSize: 12 },
+  speedValue: { fontSize: 19, fontWeight: '700' },
   studentRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 10, gap: 10 },
   studentDetails: { flex: 1, gap: 2 },
   studentName: { fontSize: 14, fontWeight: '600' },

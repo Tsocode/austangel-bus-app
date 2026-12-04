@@ -6,6 +6,7 @@ import { SettingsButton } from '@/components/ui/SettingsButton';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { SupportContactCard } from '@/components/contact/SupportContactCard';
 
 export default function HelpScreen() {
   const colorScheme = useColorScheme() ?? 'light';
@@ -53,8 +54,16 @@ export default function HelpScreen() {
         <ThemedText type="subtitle">Settings, privacy, and help</ThemedText>
         <Text style={[styles.guideText, { color: palette.textStrong }]}>Settings sections open when tapped. Notification switches currently save preferences on this device; push alerts and delivered weekly summaries are not active. Admin promotion is verified by the server. Never share an admin code.</Text>
         <Text style={[styles.guideText, { color: palette.textStrong }]}>For a missing bus, route, child, or staff assignment, contact your school or app administrator. If GPS is missing or old, ask the driver to check the active trip, location permission, Driver Tools, and connectivity.</Text>
+        <Text style={[styles.guideText, { color: palette.textStrong }]}>For Travel trips, Call, Text, WhatsApp, or Email options appear after a driver accepts a request, when contact details are available. Contact details are shared only with trip participants.</Text>
         <Text style={[styles.guideText, { color: palette.textSubtle }]}>Background location collection, offline GPS upload, and location-history playback are not available. See the app Privacy Policy for data handling details.</Text>
       </ThemedView>
+      <SupportContactCard
+        backgroundColor={palette.cardBg}
+        borderColor={palette.border}
+        textColor={palette.textStrong}
+        mutedColor={palette.textMuted}
+        tint={theme.tint}
+      />
       </ScrollView>
     </View>
   );

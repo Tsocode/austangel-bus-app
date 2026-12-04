@@ -3,7 +3,6 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SettingsButton } from '@/components/ui/SettingsButton';
-import { SignOutButton } from '@/components/ui/SignOutButton';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -73,7 +72,6 @@ export default function HomeScreen() {
         ))}
         </View>
 
-        <SignOutButton />
       </ScrollView>
     </SafeAreaView>
   );

@@ -8,10 +8,11 @@ export type PlaceResult = { latitude: number; longitude: number; address: string
 
 /** Debounced Google Places or free OpenStreetMap-based location search. */
 export function LocationAutocomplete({
-  label, placeholder, value, onChangeText, onSelect,
+  label, labelColor, placeholder, value, onChangeText, onSelect, resultsLayout = 'overlay', maxResults = 6,
 }: {
-  label?: string; placeholder: string; value: string; onChangeText: (value: string) => void;
+  label?: string; labelColor?: string; placeholder: string; value: string; onChangeText: (value: string) => void;
   onSelect: (place: PlaceResult) => void;
+  resultsLayout?: 'overlay' | 'inline'; maxResults?: number;
 }) {
   const [searchResults, setSearchResults] = useState<{ query: string; items: PlaceResult[] }>({ query: '', items: [] });
   const [loadingQuery, setLoadingQuery] = useState<string | null>(null);
@@ -108,15 +109,15 @@ export function LocationAutocomplete({
     onChangeText(text);
   };
 
-  return <View style={styles.wrap}>
-    {label ? <Text style={styles.label}>{label}</Text> : null}
+  return <View style={[styles.wrap, resultsLayout === 'overlay' && results.length > 0 && styles.activeWrap]}>
+    {label ? <Text style={[styles.label, labelColor ? { color: labelColor } : null]}>{label}</Text> : null}
     <View style={styles.inputRow}>
       <MaterialIcons name="search" size={20} color="#475569" />
       <TextInput value={value} onChangeText={updateQuery} placeholder={placeholder}
         placeholderTextColor="#64748b" style={styles.input} autoCorrect={false} />
       {loading ? <ActivityIndicator size="small" /> : value ? <Pressable accessibilityLabel="Clear search" onPress={() => updateQuery('')} style={styles.clear}><Text style={styles.clearText}>×</Text></Pressable> : null}
     </View>
-    {results.length > 0 ? <View style={styles.dropdown}>{results.map((place, index) => <Pressable
+    {results.length > 0 ? <View style={[styles.dropdown, resultsLayout === 'inline' && styles.inlineDropdown]}>{results.slice(0, maxResults).map((place, index) => <Pressable
       key={`${place.placeId ?? `${place.latitude}-${place.longitude}`}-${index}`} style={styles.result} onPress={async () => {
         setSelectionError(null);
         const selectionId = ++selectionRequestId.current;
@@ -165,10 +166,11 @@ export function LocationAutocomplete({
 }
 
 const styles = StyleSheet.create({
-  wrap: { zIndex: 30 }, label: { fontSize: 14, fontWeight: '600', color: '#1f2937', marginBottom: 6 },
+  wrap: { zIndex: 1 }, activeWrap: { zIndex: 100, elevation: 20 }, label: { fontSize: 16, fontWeight: '700', color: '#1f2937', marginBottom: 8 },
   inputRow: { minHeight: 50, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 9, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 12, backgroundColor: '#fff' },
   input: { flex: 1, minHeight: 48, fontSize: 16, color: '#0f172a' }, clear: { width: 34, height: 40, justifyContent: 'center', alignItems: 'center' }, clearText: { fontSize: 26, color: '#334155' },
   dropdown: { position: 'absolute', top: 56, left: 0, right: 0, zIndex: 50, backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#cbd5e1', elevation: 8, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8 },
+  inlineDropdown: { position: 'relative', top: 0, left: 0, right: 0, marginTop: 6, zIndex: 1 },
   result: { minHeight: 58, justifyContent: 'center', paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#cbd5e1' }, title: { fontSize: 15, fontWeight: '600', color: '#0f172a' }, address: { fontSize: 13, color: '#475569', marginTop: 2 },
   error: { color: '#b91c1c', fontSize: 13, marginTop: 4 },
 });

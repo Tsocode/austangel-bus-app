@@ -16,6 +16,9 @@ afterEach(() => {
 
 test('signs out and returns to login', async () => {
   const replace = jest.fn();
+  jest.spyOn(Alert, 'alert').mockImplementation((title, _message, buttons) => {
+    if (title === 'Sign out?') buttons?.find((button) => button.text === 'Sign out')?.onPress?.();
+  });
   useRouter.mockReturnValue({ replace });
   jest.spyOn(React, 'useState').mockReturnValue([false, jest.fn()]);
   signOut.mockResolvedValue();
@@ -28,9 +31,12 @@ test('signs out and returns to login', async () => {
 
 test('shows an error and stays on the page if sign-out fails', async () => {
   const replace = jest.fn();
+  jest.spyOn(Alert, 'alert').mockImplementation((title, _message, buttons) => {
+    if (title === 'Sign out?') buttons?.find((button) => button.text === 'Sign out')?.onPress?.();
+  });
   useRouter.mockReturnValue({ replace });
   jest.spyOn(React, 'useState').mockReturnValue([false, jest.fn()]);
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Alert, 'alert');
   signOut.mockRejectedValue(new Error('Network error'));
 
   await SignOutButton().props.onPress();

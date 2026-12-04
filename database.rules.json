@@ -8,9 +8,19 @@
         "latitude": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
         "longitude": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
         "updatedAt": { ".validate": "newData.isNumber()" },
-        "speed": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "speed": { ".validate": false },
         "heading": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 360" },
         "accuracy": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "$other": { ".validate": false }
+      }
+    },
+    "liveVehicleSpeeds": {
+      "$busId": {
+        ".read": "auth != null && (auth.token.role === 'admin' || root.child('busAssignments').child($busId).child('driverId').val() === auth.uid)",
+        ".write": "auth != null && root.child('busAssignments').child($busId).child('driverId').val() === auth.uid",
+        ".validate": "newData.hasChildren(['speed', 'updatedAt']) && newData.child('speed').isNumber() && newData.child('speed').val() >= 0 && newData.child('speed').val() <= 300 && newData.child('updatedAt').isNumber()",
+        "speed": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 300" },
+        "updatedAt": { ".validate": "newData.isNumber()" },
         "$other": { ".validate": false }
       }
     },

@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { ContactActions } from '@/components/contact/ContactActions';
 import { LocationAutocomplete, PlaceResult } from '@/components/LocationAutocomplete';
 import {
   GOOGLE_MAPS_ANDROID_API_KEY,
@@ -25,11 +26,15 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
+import { useDistanceUnit } from '@/providers/UnitProvider';
+import { formatSpeed } from '@/utils/units';
 import { TravelTrip } from '@/models/travel-trip';
+import { getTravelVehicleModelLabel } from '@/constants/travelVehicles';
 import {
   acceptTrip,
   cancelTrip,
   completeTrip,
+  getTravelTripContact,
   startTrip,
   subscribeToAvailableTrips,
   subscribeToDriverLocation,
@@ -60,6 +65,7 @@ if (Platform.OS !== 'web') {
 type LiveLocation = {
   latitude: number;
   longitude: number;
+  speed?: number;
   timestamp?: number;
 };
 
@@ -69,10 +75,13 @@ export default function MonitorTripScreen() {
   const router = useRouter();
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? 'light'];
+  const { unit } = useDistanceUnit();
   const { profile } = useAuthContext();
   const uid = profile?.id;
   const isTravelDriver = profile?.travelRole === 'driver' ||
     (profile?.role === 'driver' && profile?.primaryService === 'travel');
+  const canViewTravelSpeed = isTravelDriver || profile?.travelRole === 'passenger' ||
+    (profile?.role === 'passenger' && profile?.primaryService === 'travel');
 
   const [tripState, setTripState] = useState<{
     key: string;
@@ -82,9 +91,12 @@ export default function MonitorTripScreen() {
   } | null>(null);
   const [locations, setLocations] = useState<Record<string, LiveLocation | null>>({});
   const [busyTripId, setBusyTripId] = useState<string | null>(null);
+  const [contactLoadingTripId, setContactLoadingTripId] = useState<string | null>(null);
+  const [tripContacts, setTripContacts] = useState<Record<string, Awaited<ReturnType<typeof getTravelTripContact>>>>({});
   const [destinationQuery, setDestinationQuery] = useState('');
   const [destination, setDestination] = useState<PlaceResult | null>(null);
   const [followLiveMap, setFollowLiveMap] = useState(true);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const mapRef = useRef<any>(null);
   const subscriptionKey = uid ? JSON.stringify([uid, isTravelDriver]) : null;
   const currentTrips = tripState?.key === subscriptionKey ? tripState : null;
@@ -93,6 +105,11 @@ export default function MonitorTripScreen() {
   const loadError = currentTrips?.error ?? null;
   const loading = !!uid && !loadError &&
     (!currentTrips?.assigned || (isTravelDriver && !currentTrips.available));
+
+  useEffect(() => {
+    const timer = setInterval(() => setClockNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!uid || !subscriptionKey) return;
@@ -219,6 +236,22 @@ export default function MonitorTripScreen() {
     }
   };
 
+  const loadTripContact = async (trip: TravelTrip) => {
+    setContactLoadingTripId(trip.id);
+    try {
+      const contact = await getTravelTripContact(trip.id);
+      setTripContacts((current) => ({ ...current, [trip.id]: contact }));
+      if (!contact.phoneNumber && !contact.email) {
+        Alert.alert('Contact details unavailable', 'Ask the other trip participant to add a phone number or email to their profile.');
+      }
+    } catch (error) {
+      console.error('Could not load trip contact:', error);
+      Alert.alert('Could not load contact', error instanceof Error ? error.message : 'Try again when the trip is accepted.');
+    } finally {
+      setContactLoadingTripId(null);
+    }
+  };
+
   const statusColor = (status: string) => {
     if (status === 'completed') return '#059669';
     if (status === 'cancelled') return '#dc2626';
@@ -228,8 +261,14 @@ export default function MonitorTripScreen() {
 
   const renderTrip = (trip: TravelTrip, available = false) => {
     const location = locations[trip.id];
+    const hasFreshSpeed = trip.status === 'in_progress' &&
+      typeof location?.speed === 'number' && Number.isFinite(location.speed) && location.speed >= 0 &&
+      typeof location.timestamp === 'number' && clockNow - location.timestamp <= 30_000;
     const actionIsBusy = busyTripId === trip.id;
     const canCancel = !isTravelDriver && ['requested', 'accepted'].includes(trip.status);
+    const canContact = !available && ['accepted', 'in_progress'].includes(trip.status) &&
+      (isTravelDriver || typeof trip.driverId === 'string');
+    const tripContact = tripContacts[trip.id];
 
     return (
       <View key={trip.id} style={[styles.tripCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -240,6 +279,9 @@ export default function MonitorTripScreen() {
             </Text>
             <Text style={[styles.time, { color: theme.icon }]}>
               {trip.scheduledTime ? new Date(trip.scheduledTime).toLocaleString() : `Requested ${new Date(trip.requestedTime).toLocaleString()}`}
+            </Text>
+            <Text style={[styles.time, { color: theme.icon }]}>
+              Car preference: {getTravelVehicleModelLabel(trip.vehicleModel)}
             </Text>
           </View>
           <Text style={[styles.status, { color: statusColor(trip.status) }]}>
@@ -269,8 +311,47 @@ export default function MonitorTripScreen() {
           </View>
         )}
 
+        {canViewTravelSpeed && trip.status === 'in_progress' && hasFreshSpeed && (
+          <View style={[styles.locationBox, { backgroundColor: theme.surfaceMuted }]}>
+            <MaterialIcons name="speed" size={18} color={theme.tint} />
+            <Text style={[styles.locationText, { color: theme.text }]}>
+              {isTravelDriver ? 'Your GPS speed' : 'Driver speed'} · {formatSpeed(location!.speed! * 3.6, unit)}
+            </Text>
+          </View>
+        )}
+
+        {canContact ? (
+          <>
+            <ActionButton
+              title={`Contact ${isTravelDriver ? 'passenger' : 'driver'}`}
+              icon="perm-phone-msg"
+              busy={contactLoadingTripId === trip.id}
+              onPress={() => void loadTripContact(trip)}
+              tint={theme.tint}
+            />
+            {tripContact ? (
+              <View style={[styles.contactBox, { backgroundColor: theme.surfaceMuted }]}>
+                <Text style={[styles.contactName, { color: theme.text }]}>{tripContact.displayName}</Text>
+                <ContactActions
+                  phoneNumber={tripContact.phoneNumber}
+                  email={tripContact.email}
+                  tint={theme.tint}
+                  textColor={theme.text}
+                  mutedColor={theme.icon}
+                />
+              </View>
+            ) : null}
+          </>
+        ) : null}
+
         {isTravelDriver && !available && trip.status === 'accepted' && (
-          <ActionButton title="Start trip" icon="play-arrow" busy={actionIsBusy} onPress={() => performAction(trip, 'start')} tint={theme.tint} />
+          <>
+            <View style={[styles.locationBox, { backgroundColor: theme.surfaceMuted }]}>
+              <MaterialIcons name="location-pin" size={18} color="#16a34a" />
+              <Text style={[styles.locationText, { color: theme.text }]}>Passenger pickup: {trip.pickupLocation?.address ?? 'See pickup pin on the map'}</Text>
+            </View>
+            <ActionButton title="Start trip" icon="play-arrow" busy={actionIsBusy} onPress={() => performAction(trip, 'start')} tint={theme.tint} />
+          </>
         )}
         {isTravelDriver && !available && trip.status === 'in_progress' && (
           <ActionButton title="Complete trip" icon="check" busy={actionIsBusy} onPress={() => performAction(trip, 'complete')} tint="#059669" />
@@ -290,12 +371,22 @@ export default function MonitorTripScreen() {
   const vehicleLocation = visibleMapTrip ? locations[visibleMapTrip.id] : null;
   const vehicleLatitude = vehicleLocation?.latitude;
   const vehicleLongitude = vehicleLocation?.longitude;
-  const mapDestination = destination ?? (visibleMapTrip?.dropoffLocation ? {
+  const driverNeedsPickup = isTravelDriver && visibleMapTrip?.status === 'accepted';
+  const tripPickup = visibleMapTrip?.pickupLocation ? {
+    latitude: visibleMapTrip.pickupLocation.latitude,
+    longitude: visibleMapTrip.pickupLocation.longitude,
+    address: visibleMapTrip.pickupLocation.address,
+    title: 'Passenger pickup',
+  } : null;
+  const tripDropoff = visibleMapTrip?.dropoffLocation ? {
     latitude: visibleMapTrip.dropoffLocation.latitude,
     longitude: visibleMapTrip.dropoffLocation.longitude,
     address: visibleMapTrip.dropoffLocation.address,
-    title: visibleMapTrip.dropoffLocation.address,
-  } : null);
+    title: 'Trip destination',
+  } : null;
+  const mapDestination = destination ?? (driverNeedsPickup ? tripPickup : tripDropoff);
+  const showSeparatePickupPin = !!tripPickup && (!driverNeedsPickup || !!destination);
+  const mapDestinationColor = driverNeedsPickup && !destination ? '#16a34a' : '#dc2626';
   const webMapCenter = mapDestination ?? { latitude: 6.5244, longitude: 3.3792 };
   const webMapBox = `${webMapCenter.longitude - 0.03},${webMapCenter.latitude - 0.02},${webMapCenter.longitude + 0.03},${webMapCenter.latitude + 0.02}`;
   const googleWebKey = GOOGLE_MAPS_WEB_API_KEY;
@@ -351,7 +442,8 @@ export default function MonitorTripScreen() {
           zoomDelta={0.04}
           points={[
             ...(vehicleLocation ? [{ id: 'vehicle', coordinate: vehicleLocation, title: 'Live vehicle', color: theme.tint }] : []),
-            ...(mapDestination ? [{ id: 'destination', coordinate: mapDestination, title: mapDestination.title, color: '#dc2626' }] : []),
+            ...(showSeparatePickupPin && tripPickup ? [{ id: 'pickup-pin', coordinate: tripPickup, title: 'Passenger pickup', color: '#16a34a' }] : []),
+            ...(mapDestination ? [{ id: 'destination', coordinate: mapDestination, title: mapDestination.title, color: mapDestinationColor }] : []),
           ]}
           lines={vehicleLocation && mapDestination ? [{
             id: 'trip',
@@ -361,7 +453,12 @@ export default function MonitorTripScreen() {
           }] : []}
           onPanDrag={() => setFollowLiveMap(false)}
           onMapReady={() => {
-            if (vehicleLocation && mapDestination) mapRef.current?.fitToCoordinates([vehicleLocation, mapDestination], {
+            const fitPoints = driverNeedsPickup && !destination
+              ? (tripPickup ? [tripPickup] : [])
+              : isTravelDriver
+                ? [vehicleLocation, mapDestination].filter(Boolean) as { latitude: number; longitude: number }[]
+                : [tripPickup, vehicleLocation, mapDestination].filter(Boolean) as { latitude: number; longitude: number }[];
+            if (fitPoints.length > 1) mapRef.current?.fitToCoordinates(fitPoints, {
               edgePadding: { top: 35, right: 35, bottom: 35, left: 35 }, animated: false,
             });
           }}
@@ -376,8 +473,9 @@ export default function MonitorTripScreen() {
           latitudeDelta: 0.04, longitudeDelta: 0.04,
         }} onPanDrag={() => setFollowLiveMap(false)}>
           {vehicleLocation ? <NativeMarker coordinate={{ latitude: vehicleLocation.latitude, longitude: vehicleLocation.longitude }} title="Live vehicle" pinColor={theme.tint} /> : null}
+          {showSeparatePickupPin && tripPickup ? <NativeMarker coordinate={{ latitude: tripPickup.latitude, longitude: tripPickup.longitude }} title="Passenger pickup" pinColor="#16a34a" /> : null}
           {mapDestination ? <>
-            <NativeMarker coordinate={{ latitude: mapDestination.latitude, longitude: mapDestination.longitude }} title={mapDestination.title} pinColor="#dc2626" />
+            <NativeMarker coordinate={{ latitude: mapDestination.latitude, longitude: mapDestination.longitude }} title={mapDestination.title} pinColor={mapDestinationColor} />
             {vehicleLocation ? <NativePolyline coordinates={[{ latitude: vehicleLocation.latitude, longitude: vehicleLocation.longitude }, { latitude: mapDestination.latitude, longitude: mapDestination.longitude }]} strokeWidth={4} strokeColor="#2563eb" /> : null}
           </> : null}
         </NativeMap><TouchableOpacity onPress={() => {
@@ -465,6 +563,8 @@ const styles = StyleSheet.create({
   fare: { fontSize: 14, fontWeight: '700' },
   locationBox: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 10, borderRadius: 8, marginTop: 12 },
   locationText: { flex: 1, fontSize: 13 },
+  contactBox: { borderRadius: 10, padding: 12, marginTop: 12 },
+  contactName: { fontSize: 14, fontWeight: '700' },
   actionButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 8, padding: 12, marginTop: 12 },
   actionText: { color: '#fff', fontWeight: '600', fontSize: 15 },
   emptyState: { alignItems: 'center', padding: 24 },

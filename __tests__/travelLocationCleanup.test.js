@@ -11,6 +11,7 @@ jest.mock('expo-location', () => ({
 }));
 jest.mock('../providers/AuthProvider', () => ({ useAuthContext: jest.fn() }));
 jest.mock('../hooks/useColorScheme', () => ({ useColorScheme: () => 'light' }));
+jest.mock('../providers/UnitProvider', () => ({ useDistanceUnit: () => ({ unit: 'km' }) }));
 jest.mock('../components/maps/FreeMap', () => ({ default: () => null }));
 jest.mock('../services/firebase-travel', () => ({
   acceptTrip: jest.fn(),
@@ -32,10 +33,14 @@ afterEach(() => {
 test('removes a GPS subscription that finishes starting after the screen closes', async () => {
   const trip = { id: 'trip', driverId: 'driver', status: 'in_progress', requestedTime: 0 };
   useAuthContext.mockReturnValue({ profile: { id: 'driver', role: 'driver', primaryService: 'travel' } });
+  const fallbackSetter = jest.fn();
   jest.spyOn(React, 'useState')
+    .mockImplementation((initial) => [typeof initial === 'function' ? initial() : initial, fallbackSetter])
     .mockReturnValueOnce([{ key: JSON.stringify(['driver', true]), assigned: [trip], available: [] }, jest.fn()])
     .mockReturnValueOnce([{}, jest.fn()])
     .mockReturnValueOnce([null, jest.fn()])
+    .mockReturnValueOnce([null, jest.fn()])
+    .mockReturnValueOnce([{}, jest.fn()])
     .mockReturnValueOnce(['', jest.fn()])
     .mockReturnValueOnce([null, jest.fn()])
     .mockReturnValueOnce([true, jest.fn()]);
@@ -48,7 +53,7 @@ test('removes a GPS subscription that finishes starting after the screen closes'
   Location.watchPositionAsync.mockReturnValue(new Promise((resolve) => { finishWatch = resolve; }));
 
   MonitorTripScreen();
-  const cleanup = effects[2]();
+  const cleanup = effects[3]();
   await Promise.resolve();
   expect(Location.watchPositionAsync).toHaveBeenCalled();
   cleanup();

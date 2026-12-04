@@ -112,6 +112,24 @@ service cloud.firestore {
         data.travelGroupIds is list && data.travelGroupIds.size() <= 100 &&
         data.createdAt is number && data.createdAt > 0 && data.updatedAt is number;
     }
+    function validDriverDocument(data, uid) {
+      return data.keys().hasOnly([
+          'id','userId','firstName','lastName','phoneNumber','photoURL','licenseNumber',
+          'verificationStatus','isAvailable','totalTrips','acceptanceRate','rating',
+          'lastActive','createdAt','updatedAt'
+        ]) && data.keys().hasAll([
+          'id','userId','firstName','lastName','phoneNumber','verificationStatus',
+          'isAvailable','totalTrips','acceptanceRate','rating','lastActive','createdAt','updatedAt'
+        ]) && data.id == uid && data.userId == uid &&
+        isString(data.firstName,80) && isString(data.lastName,80) &&
+        isString(data.phoneNumber,40) && optionalString(data,'photoURL',2048) &&
+        optionalString(data,'licenseNumber',128) &&
+        data.verificationStatus in ['pending','verified','rejected'] &&
+        data.isAvailable is bool && data.totalTrips is int && data.totalTrips >= 0 &&
+        data.acceptanceRate is number && data.acceptanceRate >= 0 && data.acceptanceRate <= 1 &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.lastActive is number && data.createdAt is number && data.updatedAt is number;
+    }
     function validBus(data) {
       return data.keys().hasOnly(['nickname','plateNumber','driverId','assignedAttendants','driverName','routeId','parentIds','updatedAt']) &&
         data.keys().hasAll(['nickname']) && isString(data.nickname,100) &&
@@ -160,7 +178,7 @@ service cloud.firestore {
           'tripType','passengerId','driverId','travelGroupId','vehicleId',
           'pickupLocation','dropoffLocation','requestedTime','scheduledTime','startTime','endTime',
           'estimatedDuration','status','passengers','specialRequests','estimatedCost','finalCost',
-          'createdAt','updatedAt','cancellationReason','paymentStatus','serviceClass',
+          'createdAt','updatedAt','cancellationReason','paymentStatus','serviceClass','vehicleModel',
           'estimatedCostCents','estimatedDistanceKm','currency','paymentIntentId','paidAt','refundId'
         ]) && data.keys().hasAll([
           'tripType','passengerId','pickupLocation','dropoffLocation','requestedTime',
@@ -183,6 +201,9 @@ service cloud.firestore {
         (!('finalCost' in data) || (data.finalCost is number && data.finalCost >= 0)) &&
         (!('paymentStatus' in data) || data.paymentStatus in ['unpaid','paid','failed','refund_pending','refunded']) &&
         (!('serviceClass' in data) || data.serviceClass in ['standard','comfort','premium']) &&
+        (!('vehicleModel' in data) || data.vehicleModel in [
+          'no_preference','toyota_land_cruiser_prado_2015','toyota_land_cruiser_2019'
+        ]) &&
         (!('estimatedCostCents' in data) ||
           (data.estimatedCostCents is int && data.estimatedCostCents >= 1 && data.estimatedCostCents <= 100000000)) &&
         (!('estimatedDistanceKm' in data) ||
@@ -347,6 +368,22 @@ service cloud.firestore {
         allow update: if isAdmin() && validChild(request.resource.data);
         allow delete: if (signedIn() && request.auth.uid == uid && isSchoolParent()) || isAdmin();
       }
+
+      match /preferences/{preferenceId} {
+        function validSavedPickup(data) {
+          return preferenceId == 'pickupLocation' &&
+            data.keys().hasOnly(['latitude','longitude','address','updatedAt']) &&
+            data.keys().hasAll(['latitude','longitude','address','updatedAt']) &&
+            data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+            data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+            isString(data.address,300) && data.address.size() >= 3 && data.updatedAt is number;
+        }
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list: if false;
+        allow create, update: if signedIn() && request.auth.uid == uid &&
+          validSavedPickup(request.resource.data);
+        allow delete: if signedIn() && request.auth.uid == uid && preferenceId == 'pickupLocation';
+      }
     }
 
     match /buses/{busId} {
@@ -446,16 +483,19 @@ service cloud.firestore {
       // projection before enabling passenger discovery queries.
       allow list: if isAdmin();
       allow create: if isTravelDriver() && signedIn() && request.auth.uid == driverId &&
+        validDriverDocument(request.resource.data, driverId) &&
         request.resource.data.userId == request.auth.uid &&
         request.resource.data.verificationStatus == 'pending' &&
         request.resource.data.isAvailable == false &&
         request.resource.data.totalTrips == 0 && request.resource.data.rating == 5 &&
         request.resource.data.acceptanceRate == 1;
       allow update: if signedIn() && request.auth.uid == driverId && isTravelDriver() &&
+        validDriverDocument(request.resource.data, driverId) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailable','lastActive','updatedAt']) &&
         request.resource.data.userId == resource.data.userId &&
         request.resource.data.verificationStatus == resource.data.verificationStatus;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() && validDriverDocument(request.resource.data, driverId);
+      allow delete: if isAdmin();
     }
 
     match /drivers_public/{driverId} {

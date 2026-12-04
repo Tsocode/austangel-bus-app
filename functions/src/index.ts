@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getDatabase } from 'firebase-admin/database';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { setGlobalOptions } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
@@ -30,7 +30,8 @@ type TravelBookingInput = {
   pickupLocation: Coordinate;
   dropoffLocation: Coordinate;
   passengers: number;
-  serviceClass: 'standard' | 'comfort' | 'premium';
+  serviceClass?: 'standard' | 'comfort' | 'premium';
+  vehicleModel: 'no_preference' | 'toyota_land_cruiser_prado_2015' | 'toyota_land_cruiser_2019';
   scheduledTime: number;
 };
 
@@ -62,8 +63,12 @@ function parseBookingInput(value: unknown): TravelBookingInput {
   if (!Number.isInteger(input.passengers) || (input.passengers as number) < 1 || (input.passengers as number) > 8) {
     throw new HttpsError('invalid-argument', 'Passenger count must be between 1 and 8.');
   }
-  if (!['standard', 'comfort', 'premium'].includes(String(input.serviceClass))) {
-    throw new HttpsError('invalid-argument', 'Select a valid ride class.');
+  if (input.serviceClass !== undefined && !['standard', 'comfort', 'premium'].includes(String(input.serviceClass))) {
+    throw new HttpsError('invalid-argument', 'The legacy fare class is invalid.');
+  }
+  const vehicleModel = input.vehicleModel ?? 'no_preference';
+  if (!['no_preference', 'toyota_land_cruiser_prado_2015', 'toyota_land_cruiser_2019'].includes(String(vehicleModel))) {
+    throw new HttpsError('invalid-argument', 'Select a valid car model preference.');
   }
   if (typeof input.scheduledTime !== 'number' || input.scheduledTime < Date.now() - 60_000) {
     throw new HttpsError('invalid-argument', 'Select a valid pickup time.');
@@ -72,7 +77,8 @@ function parseBookingInput(value: unknown): TravelBookingInput {
     pickupLocation,
     dropoffLocation,
     passengers: input.passengers as number,
-    serviceClass: input.serviceClass as TravelBookingInput['serviceClass'],
+    ...(input.serviceClass ? { serviceClass: input.serviceClass as TravelBookingInput['serviceClass'] } : {}),
+    vehicleModel: vehicleModel as TravelBookingInput['vehicleModel'],
     scheduledTime: input.scheduledTime,
   };
 }
@@ -99,7 +105,10 @@ async function calculateTravelFare(input: TravelBookingInput) {
   const minimumFareCents = numeric('minimumFareCents');
   const roadDistanceFactor = numeric('roadDistanceFactor');
   const multipliers = pricing.classMultipliers as Record<string, unknown> | undefined;
-  const multiplier = multipliers?.[input.serviceClass];
+  // New model preferences use the configured base rate until model-specific
+  // pricing is explicitly configured. Legacy app versions can still quote
+  // their stored class multiplier during the compatibility period.
+  const multiplier = multipliers?.[input.serviceClass ?? 'standard'];
   const currency = typeof pricing.currency === 'string' ? pricing.currency.toLowerCase() : '';
   if (![baseFareCents, perKmCents, minimumFareCents, roadDistanceFactor].every(Number.isFinite) ||
       baseFareCents < 0 || perKmCents < 0 || minimumFareCents < 0 || roadDistanceFactor < 1 ||
@@ -141,6 +150,28 @@ export const promoteToAdmin = onCall(
       throw new HttpsError('unauthenticated', 'Sign in before requesting admin access.');
     }
 
+    const userRef = db.doc(`users/${request.auth.uid}`);
+    const userSnapshot = await userRef.get();
+    if (!userSnapshot.exists) {
+      throw new HttpsError('failed-precondition', 'Create your user profile before requesting admin access.');
+    }
+
+    // Admin status in this document can only be written by trusted server code.
+    // Let an already-approved admin repair a missing/stale Auth claim without
+    // entering the promotion secret again. The secret is still required to
+    // promote any account that is not already approved in Firestore.
+    const existingProfile = userSnapshot.data() ?? {};
+    const alreadyApprovedAdmin = existingProfile.role === 'admin' || existingProfile.schoolRole === 'admin';
+    if (alreadyApprovedAdmin) {
+      const auth = getAuth();
+      const userRecord = await auth.getUser(request.auth.uid);
+      await auth.setCustomUserClaims(request.auth.uid, {
+        ...userRecord.customClaims,
+        role: 'admin',
+      });
+      return { success: true, message: 'Admin access refreshed.' };
+    }
+
     const adminCode = request.data?.adminCode;
     if (typeof adminCode !== 'string' || adminCode.length < 1 || adminCode.length > 256) {
       throw new HttpsError('invalid-argument', 'Enter a valid admin code.');
@@ -179,12 +210,6 @@ export const promoteToAdmin = onCall(
       throw new HttpsError('permission-denied', 'Invalid admin code.');
     }
 
-    const userRef = db.doc(`users/${request.auth.uid}`);
-    const userSnapshot = await userRef.get();
-    if (!userSnapshot.exists) {
-      throw new HttpsError('failed-precondition', 'Create your user profile before requesting admin access.');
-    }
-
     const auth = getAuth();
     const userRecord = await auth.getUser(request.auth.uid);
     await auth.setCustomUserClaims(request.auth.uid, {
@@ -198,10 +223,205 @@ export const promoteToAdmin = onCall(
   }
 );
 
+/** Delete the caller's account and account-linked personal data. */
+export const deleteMyAccount = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before deleting your account.');
+  const uid = request.auth.uid;
+  const authTime = request.auth.token.auth_time;
+  if (typeof authTime !== 'number' || Date.now() / 1000 - authTime > 5 * 60) {
+    throw new HttpsError('failed-precondition', 'For your security, sign in again before deleting your account.');
+  }
+
+  const userRef = db.doc(`users/${uid}`);
+  const [userSnapshot, driverProfile, publicDriverProfile] = await Promise.all([
+    userRef.get(),
+    db.doc(`drivers/${uid}`).get(),
+    db.doc(`drivers_public/${uid}`).get(),
+  ]);
+  const userData = userSnapshot.data() ?? {};
+  if (userData.role === 'admin' || userData.schoolRole === 'admin') {
+    throw new HttpsError('failed-precondition', 'Transfer administrator access to another account before deleting this admin account.');
+  }
+
+  const [assignedBuses, parentBuses, attendantBuses, driverTrips, passengerTrips, passengerCheckins, staffCheckins] = await Promise.all([
+    db.collection('buses').where('driverId', '==', uid).get(),
+    db.collection('buses').where('parentIds', 'array-contains', uid).get(),
+    db.collection('buses').where('assignedAttendants', 'array-contains', uid).get(),
+    db.collection('trips').where('driverId', '==', uid).where('status', '==', 'in_progress').limit(1).get(),
+    db.collection('travelTrips').where('passengerId', '==', uid).get(),
+    db.collection('checkIns').where('parentId', '==', uid).get(),
+    db.collection('checkIns').where('recordedBy', '==', uid).get(),
+  ]);
+  const activeDriverTrips = await db.collection('travelTrips').where('driverId', '==', uid)
+    .where('status', 'in', ['requested', 'assigned', 'accepted', 'in_progress']).limit(1).get();
+  const guardianChildren = await db.collectionGroup('children').where('guardianIds', 'array-contains', uid).get();
+  const activePassengerTrips = passengerTrips.docs.some((trip) =>
+    ['requested', 'assigned', 'accepted', 'in_progress'].includes(String(trip.data().status))
+  );
+  if (!driverTrips.empty || !activeDriverTrips.empty || activePassengerTrips) {
+    throw new HttpsError('failed-precondition', 'Finish or cancel active trips before deleting your account.');
+  }
+
+  // Remove this account's references from shared school resources while keeping
+  // buses and other users' records intact.
+  const busesById = new Map<string, QueryDocumentSnapshot>();
+  for (const snapshot of [assignedBuses, parentBuses, attendantBuses]) {
+    for (const bus of snapshot.docs) busesById.set(bus.id, bus);
+  }
+  const routes = await db.collection('routes').where('parentIds', 'array-contains', uid).get();
+  const operations: Array<{ ref: FirebaseFirestore.DocumentReference; data?: Record<string, unknown> }> = [];
+  for (const bus of busesById.values()) {
+    const data = bus.data();
+    const next: Record<string, unknown> = { updatedAt: Date.now() };
+    if (data.driverId === uid) {
+      next.driverId = null;
+      next.driverName = null;
+    }
+    if (Array.isArray(data.assignedAttendants)) next.assignedAttendants = data.assignedAttendants.filter((id: unknown) => id !== uid);
+    if (Array.isArray(data.parentIds)) next.parentIds = data.parentIds.filter((id: unknown) => id !== uid);
+    operations.push({ ref: bus.ref, data: next });
+  }
+  for (const route of routes.docs) {
+    const data = route.data();
+    if (Array.isArray(data.parentIds)) {
+      operations.push({ ref: route.ref, data: { parentIds: data.parentIds.filter((id: unknown) => id !== uid), updatedAt: Date.now() } });
+    }
+  }
+  for (const child of guardianChildren.docs) {
+    if (child.ref.parent.parent?.path === userRef.path) continue;
+    const data = child.data();
+    operations.push({ ref: child.ref, data: { guardianIds: data.guardianIds.filter((id: unknown) => id !== uid) } });
+  }
+  const completedSchoolTrips = await db.collection('trips').where('driverId', '==', uid).get();
+  for (const trip of completedSchoolTrips.docs) {
+    if (trip.data().status !== 'in_progress') {
+      operations.push({ ref: trip.ref, data: { driverId: 'deleted-account' } });
+    }
+  }
+
+  // Completed travel bookings are removed for a passenger. A driver's identity
+  // is detached from completed bookings belonging to passengers who remain.
+  for (const trip of passengerTrips.docs) operations.push({ ref: trip.ref });
+  const driverTravelTrips = await db.collection('travelTrips').where('driverId', '==', uid).get();
+  for (const trip of driverTravelTrips.docs) {
+    operations.push({ ref: trip.ref, data: { driverId: 'deleted-account', updatedAt: Date.now() } });
+  }
+
+  const checkinsById = new Map<string, QueryDocumentSnapshot>();
+  for (const snapshot of [passengerCheckins, staffCheckins]) {
+    for (const checkin of snapshot.docs) checkinsById.set(checkin.id, checkin);
+  }
+  // Keep only the operational attendance event while removing account, child,
+  // note, and coordinate references that identify the deleted account.
+  for (const checkin of checkinsById.values()) {
+    const data = checkin.data();
+    const scrubbed: Record<string, unknown> = {};
+    if (data.parentId === uid) {
+      scrubbed.parentId = 'deleted-account';
+      scrubbed.childId = 'deleted-account';
+    }
+    if (data.recordedBy === uid) scrubbed.recordedBy = 'deleted-account';
+    if (data.parentId === uid || data.recordedBy === uid) {
+      scrubbed.latitude = FieldValue.delete();
+      scrubbed.longitude = FieldValue.delete();
+      scrubbed.note = FieldValue.delete();
+      operations.push({ ref: checkin.ref, data: scrubbed });
+    }
+  }
+
+  const normalizedOperations = new Map<string, (typeof operations)[number]>();
+  for (const operation of operations) {
+    const previous = normalizedOperations.get(operation.ref.path);
+    if (!previous) {
+      normalizedOperations.set(operation.ref.path, operation);
+    } else if (!previous.data || !operation.data) {
+      normalizedOperations.set(operation.ref.path, { ref: operation.ref });
+    } else {
+      normalizedOperations.set(operation.ref.path, {
+        ref: operation.ref,
+        data: { ...previous.data, ...operation.data },
+      });
+    }
+  }
+  const uniqueOperations = [...normalizedOperations.values()];
+  for (let offset = 0; offset < uniqueOperations.length; offset += 450) {
+    const batch = db.batch();
+    for (const operation of uniqueOperations.slice(offset, offset + 450)) {
+      if (operation.data) batch.update(operation.ref, operation.data);
+      else batch.delete(operation.ref);
+    }
+    await batch.commit();
+  }
+
+  for (const bus of busesById.values()) {
+    await Promise.all([
+      syncRealtimeBusAssignment(bus.id),
+      ...(bus.data().driverId === uid ? [realtimeDb.ref(`liveLocations/${bus.id}`).remove()] : []),
+      ...(bus.data().driverId === uid ? [realtimeDb.ref(`liveVehicleSpeeds/${bus.id}`).remove()] : []),
+    ]);
+  }
+
+  await Promise.all([
+    realtimeDb.ref(`userBusAccess/${uid}`).remove(),
+    realtimeDb.ref(`activeTravelTrips/${uid}`).remove(),
+    db.doc(`liveLocations/${uid}`).delete(),
+    db.doc(`adminPromotionAttempts/${uid}`).delete(),
+    publicDriverProfile.ref.delete(),
+    driverProfile.ref.delete(),
+  ]);
+  // recursiveDelete also removes nested child and preference documents.
+  await db.recursiveDelete(userRef);
+  await getAuth().deleteUser(uid);
+  return { success: true };
+});
+
 export const quoteTravelFare = onCall(async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to get a fare quote.');
   const input = parseBookingInput(request.data);
   return calculateTravelFare(input);
+});
+
+/** Return only the other participant's contact details for an accepted active trip. */
+export const getTravelTripContact = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to contact a trip participant.');
+  const tripId = request.data?.tripId;
+  if (typeof tripId !== 'string' || !tripId.trim() || tripId.length > 128) {
+    throw new HttpsError('invalid-argument', 'A valid trip ID is required.');
+  }
+
+  const tripSnapshot = await db.doc(`travelTrips/${tripId}`).get();
+  if (!tripSnapshot.exists) throw new HttpsError('not-found', 'Trip not found.');
+  const trip = tripSnapshot.data() ?? {};
+  if (!['accepted', 'in_progress'].includes(String(trip.status)) || typeof trip.driverId !== 'string') {
+    throw new HttpsError('failed-precondition', 'Contact details are available after a driver accepts the trip.');
+  }
+
+  const callerId = request.auth.uid;
+  let contactId: string;
+  if (callerId === trip.passengerId) contactId = trip.driverId;
+  else if (callerId === trip.driverId) contactId = String(trip.passengerId ?? '');
+  else throw new HttpsError('permission-denied', 'Only a trip participant can view contact details.');
+  if (!contactId) throw new HttpsError('failed-precondition', 'The trip participant profile is incomplete.');
+
+  const [userSnapshot, driverSnapshot] = await Promise.all([
+    db.doc(`users/${contactId}`).get(),
+    db.doc(`drivers/${contactId}`).get(),
+  ]);
+  const user = userSnapshot.data() ?? {};
+  const driver = driverSnapshot.data() ?? {};
+  const profile = contactId === trip.driverId ? driver : user;
+  const firstName = typeof profile.firstName === 'string' ? profile.firstName.trim() : '';
+  const lastName = typeof profile.lastName === 'string' ? profile.lastName.trim() : '';
+  const displayName = [firstName, lastName].filter(Boolean).join(' ') ||
+    (typeof user.displayName === 'string' ? user.displayName : 'Trip participant');
+  const phoneNumber = typeof profile.phoneNumber === 'string' ? profile.phoneNumber.trim() : '';
+  const email = typeof user.email === 'string' ? user.email.trim() : '';
+
+  return {
+    displayName,
+    phoneNumber: phoneNumber || null,
+    email: email || null,
+  };
 });
 
 /** Creates a server-priced trip. Client-supplied fares are never trusted. */
@@ -227,7 +447,8 @@ export const createTravelBooking = onCall(async (request) => {
     scheduledTime: input.scheduledTime,
     status: 'requested',
     paymentStatus: 'unpaid',
-    serviceClass: input.serviceClass,
+    vehicleModel: input.vehicleModel,
+    ...(input.serviceClass ? { serviceClass: input.serviceClass } : {}),
     passengers: input.passengers,
     estimatedCost: quote.amountCents / 100,
     estimatedCostCents: quote.amountCents,
