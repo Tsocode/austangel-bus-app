@@ -16,8 +16,8 @@ School GPS is not a background service. If the driver closes Driver Tools, the a
 
 - Passengers can obtain a fare quote. New online bookings and payments are paused in the current app until the payment and refund flow is reviewed and tested.
 - The server calculates fares using the admin-configured `travelPricing/current` document and estimates distance from coordinates; no turn-by-turn route or traffic calculation is included.
-- Verified drivers can accept eligible paid trips and share their location while monitoring an active trip.
-- Payment and refund state is handled by Cloud Functions and Stripe. Configure Stripe secrets and test on a development build before using the flow.
+- Travel driver and payment flows are present in the code, but new bookings and payments are currently disabled in both the app and backend. Do not describe paid trips as available to users.
+- Payment and refund state is handled by Cloud Functions and Stripe when enabled. Configure Stripe secrets and verify test payments, cancellation, refunds, and reconciliation on a development build before enabling the flow.
 
 The app-side pause is controlled by `TRAVEL_BOOKING_ENABLED` in `constants/travelBooking.ts`. A separate backend pause in `functions/src/index.ts` blocks new bookings and payment intents after those Functions are deployed; fare quotes, payment verification, and cancellation remain available. Neither pause cancels payment intents already issued by Stripe. Review in-flight payments and do not enable live payments until cancellation and payment reconciliation issues are resolved and verified.
 
@@ -33,6 +33,6 @@ The app stores profile and child records, buses, routes, trips, check-ins, trave
 
 - Background school GPS collection or an offline location/check-in queue.
 - Push notifications and an in-app parent/driver messaging service.
-- User-facing account deletion and a production data-retention job.
+- A production data-retention job; the self-service account-deletion flow exists but still needs end-to-end verification against the deployed project.
 - Production legal/privacy review, completed support/contact details, and platform store disclosures.
 - End-to-end device verification of all role, GPS, maps, check-in, and Stripe flows.

@@ -2,6 +2,19 @@ import type { Href } from 'expo-router';
 
 import { SchoolRole, TravelRole, ServiceType } from '@/models/user';
 
+/** Legal disclosures are public regardless of sign-in or selected service. */
+export function isPublicLegalRoute(segments: readonly string[]): boolean {
+  const firstSegment = segments[0];
+  return firstSegment === 'privacy' || firstSegment === 'terms';
+}
+
+/** Public web pages must remain reachable before a visitor selects a service or signs in. */
+export function isPublicUnauthenticatedRoute(segments: readonly string[], platform: 'web' | 'native'): boolean {
+  if (isPublicLegalRoute(segments)) return true;
+  const firstSegment = segments[0];
+  return platform === 'web' && (segments.length === 0 || (segments.length === 1 && firstSegment === 'index'));
+}
+
 // School Transport routes
 const SCHOOL_ROLE_LANDING: Record<SchoolRole, Href> = {
   parent: '/(tabs)/track',

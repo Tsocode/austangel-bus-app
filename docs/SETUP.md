@@ -53,13 +53,24 @@ Use `npm run android`, `npm run ios` (macOS only), or `npm run web` to launch a 
 
 Expo Go on iOS uses its bundled Apple Maps component for preview; installed development and store builds use MapLibre/OpenFreeMap. Driver GPS uses foreground location only and runs while Driver Tools is open during an active school trip. Grant location permission on the driver device and enable device location services.
 
+## Android release signing
+
+The checked-in Android release build no longer uses the debug signing key. An
+ordinary local release build is unsigned unless release signing is configured.
+EAS Build injects its selected Android signing credentials during its build
+process; configure those credentials privately and verify the resulting signed
+bundle before submission. Never commit keystores or `credentials.json`.
+
 ## Prepare a school-flow test
 
 Create test accounts through the app's sign-up screen while connected to the Auth Emulator. Configure the server-side admin secret as described in [Admin promotion setup](../ADMIN_CODE_FIX_GUIDE.md), then promote the test admin through Settings. In the Admin tab, create a route and bus, assign a driver and attendant, then assign a child profile to that bus. Sign in on the driver and attendant sessions to exercise GPS and check-in writes. The app does not seed these records automatically.
 
-## Travel payments
+## Travel booking and payments
 
-See [TRAVEL_PAYMENTS.md](TRAVEL_PAYMENTS.md). Stripe PaymentSheet requires Stripe test credentials and a native development build. Configure test pricing in the Firestore Emulator before trying to book and pay.
+The owner intends to handle payments outside the app. New in-app travel booking
+and payment are disabled; the off-app booking process is not yet specified.
+See [TRAVEL_PAYMENTS.md](TRAVEL_PAYMENTS.md) for the legacy Stripe integration
+and its reconciliation limits.
 
 ## Useful checks
 
@@ -69,4 +80,4 @@ npm --prefix functions run build
 npx expo export --platform android
 ```
 
-These checks do not replace testing sign-in, permissions, maps, GPS, rules, and Stripe payment on target devices. See [FEATURES.md](FEATURES.md) for current limitations.
+These checks do not replace testing sign-in, permissions, maps, GPS, and rules on target devices. See [FEATURES.md](FEATURES.md) for current limitations.

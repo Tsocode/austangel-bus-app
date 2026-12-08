@@ -21,8 +21,8 @@
     "@react-navigation/elements": "^2.3.8",
     "@react-navigation/native": "^7.1.9",
     "@react-navigation/native-stack": "^7.3.13",
-    "@stripe/stripe-react-native": "0.81.0",
-    "expo": "~58.1.0",
+    "@stripe/stripe-react-native": "^0.82.0",
+    "expo": "~58.1.1",
     "expo-blur": "^58.0.6",
     "expo-constants": "^58.0.16",
     "expo-dev-client": "~58.0.22",
@@ -30,8 +30,8 @@
     "expo-haptics": "^58.0.8",
     "expo-image": "~58.0.19",
     "expo-linking": "^58.0.17",
-    "expo-location": "~58.0.23",
-    "expo-router": "~58.0.33",
+    "expo-location": "~58.0.24",
+    "expo-router": "~58.0.34",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "^58.0.5",
@@ -54,6 +54,8 @@
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@firebase/rules-unit-testing": "^4.0.1",
+    "@react-native/jest-preset": "0.88.1",
+    "@react-native/metro-config": "0.88.1",
     "@types/jest": "30.0.0",
     "@types/react": "^19.1.1",
     "dotenv": "^18.0.10",
@@ -67,6 +69,13 @@
     "preset": "jest-expo",
     "moduleNameMapper": {
       "^@/(.*)$": "<rootDir>/$1"
+    }
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "@stripe/stripe-react-native"
+      ]
     }
   },
   "private": true

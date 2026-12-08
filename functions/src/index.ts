@@ -9,6 +9,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import Stripe from 'stripe';
 import { resolveCancellationPayment } from './travelCancellation';
+import { calculateTravelFare, parseBookingInput, type TravelBookingInput } from './travelFare';
 
 initializeApp();
 setGlobalOptions({ maxInstances: 10 });
@@ -25,107 +26,12 @@ function requireTravelBookingEnabled(): void {
   }
 }
 
-type Coordinate = { latitude: number; longitude: number; address: string; name?: string };
-type TravelBookingInput = {
-  pickupLocation: Coordinate;
-  dropoffLocation: Coordinate;
-  passengers: number;
-  serviceClass?: 'standard' | 'comfort' | 'premium';
-  vehicleModel: 'no_preference' | 'toyota_land_cruiser_prado_2015' | 'toyota_land_cruiser_2019';
-  scheduledTime: number;
-};
-
-function parseCoordinate(value: unknown, label: string): Coordinate {
-  if (!value || typeof value !== 'object') {
-    throw new HttpsError('invalid-argument', `${label} location is required.`);
-  }
-  const location = value as Record<string, unknown>;
-  if (typeof location.latitude !== 'number' || location.latitude < -90 || location.latitude > 90 ||
-      typeof location.longitude !== 'number' || location.longitude < -180 || location.longitude > 180 ||
-      typeof location.address !== 'string' || location.address.trim().length < 3 || location.address.length > 300) {
-    throw new HttpsError('invalid-argument', `${label} location is invalid.`);
-  }
-  return {
-    latitude: location.latitude,
-    longitude: location.longitude,
-    address: location.address.trim(),
-    ...(typeof location.name === 'string' ? { name: location.name.slice(0, 120) } : {}),
-  };
-}
-
-function parseBookingInput(value: unknown): TravelBookingInput {
-  if (!value || typeof value !== 'object') {
-    throw new HttpsError('invalid-argument', 'Booking details are required.');
-  }
-  const input = value as Record<string, unknown>;
-  const pickupLocation = parseCoordinate(input.pickupLocation, 'Pickup');
-  const dropoffLocation = parseCoordinate(input.dropoffLocation, 'Dropoff');
-  if (!Number.isInteger(input.passengers) || (input.passengers as number) < 1 || (input.passengers as number) > 8) {
-    throw new HttpsError('invalid-argument', 'Passenger count must be between 1 and 8.');
-  }
-  if (input.serviceClass !== undefined && !['standard', 'comfort', 'premium'].includes(String(input.serviceClass))) {
-    throw new HttpsError('invalid-argument', 'The legacy fare class is invalid.');
-  }
-  const vehicleModel = input.vehicleModel ?? 'no_preference';
-  if (!['no_preference', 'toyota_land_cruiser_prado_2015', 'toyota_land_cruiser_2019'].includes(String(vehicleModel))) {
-    throw new HttpsError('invalid-argument', 'Select a valid car model preference.');
-  }
-  if (typeof input.scheduledTime !== 'number' || input.scheduledTime < Date.now() - 60_000) {
-    throw new HttpsError('invalid-argument', 'Select a valid pickup time.');
-  }
-  return {
-    pickupLocation,
-    dropoffLocation,
-    passengers: input.passengers as number,
-    ...(input.serviceClass ? { serviceClass: input.serviceClass as TravelBookingInput['serviceClass'] } : {}),
-    vehicleModel: vehicleModel as TravelBookingInput['vehicleModel'],
-    scheduledTime: input.scheduledTime,
-  };
-}
-
-function haversineDistanceKm(start: Coordinate, end: Coordinate): number {
-  const radians = (degrees: number) => degrees * Math.PI / 180;
-  const latitudeDelta = radians(end.latitude - start.latitude);
-  const longitudeDelta = radians(end.longitude - start.longitude);
-  const a = Math.sin(latitudeDelta / 2) ** 2 +
-    Math.cos(radians(start.latitude)) * Math.cos(radians(end.latitude)) *
-    Math.sin(longitudeDelta / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-async function calculateTravelFare(input: TravelBookingInput) {
+async function getTravelFare(input: TravelBookingInput) {
   const pricingSnapshot = await db.doc('travelPricing/current').get();
   if (!pricingSnapshot.exists) {
     throw new HttpsError('failed-precondition', 'Travel pricing has not been configured.');
   }
-  const pricing = pricingSnapshot.data() ?? {};
-  const numeric = (field: string) => typeof pricing[field] === 'number' ? pricing[field] as number : NaN;
-  const baseFareCents = numeric('baseFareCents');
-  const perKmCents = numeric('perKmCents');
-  const minimumFareCents = numeric('minimumFareCents');
-  const roadDistanceFactor = numeric('roadDistanceFactor');
-  const multipliers = pricing.classMultipliers as Record<string, unknown> | undefined;
-  // New model preferences use the configured base rate until model-specific
-  // pricing is explicitly configured. Legacy app versions can still quote
-  // their stored class multiplier during the compatibility period.
-  const multiplier = multipliers?.[input.serviceClass ?? 'standard'];
-  const currency = typeof pricing.currency === 'string' ? pricing.currency.toLowerCase() : '';
-  if (![baseFareCents, perKmCents, minimumFareCents, roadDistanceFactor].every(Number.isFinite) ||
-      baseFareCents < 0 || perKmCents < 0 || minimumFareCents < 0 || roadDistanceFactor < 1 ||
-      typeof multiplier !== 'number' || multiplier <= 0 || !/^[a-z]{3}$/.test(currency)) {
-    throw new HttpsError('failed-precondition', 'Travel pricing configuration is invalid.');
-  }
-
-  const straightLineKm = haversineDistanceKm(input.pickupLocation, input.dropoffLocation);
-  const estimatedRoadKm = straightLineKm * roadDistanceFactor;
-  const baseAmount = Math.max(minimumFareCents, baseFareCents + perKmCents * estimatedRoadKm);
-  const amountCents = Math.max(1, Math.round(baseAmount * multiplier));
-  return {
-    amountCents,
-    currency,
-    straightLineKm: Math.round(straightLineKm * 100) / 100,
-    estimatedRoadKm: Math.round(estimatedRoadKm * 100) / 100,
-  };
+  return calculateTravelFare(input, pricingSnapshot.data() ?? {});
 }
 
 function isTravelPassengerProfile(user: Record<string, unknown> | undefined): boolean {
@@ -378,7 +284,7 @@ export const deleteMyAccount = onCall(async (request) => {
 export const quoteTravelFare = onCall(async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to get a fare quote.');
   const input = parseBookingInput(request.data);
-  return calculateTravelFare(input);
+  return getTravelFare(input);
 });
 
 /** Return only the other participant's contact details for an accepted active trip. */
@@ -434,7 +340,7 @@ export const createTravelBooking = onCall(async (request) => {
   }
 
   const input = parseBookingInput(request.data);
-  const quote = await calculateTravelFare(input);
+  const quote = await getTravelFare(input);
   const now = Date.now();
   const tripRef = db.collection('travelTrips').doc();
   await tripRef.create({

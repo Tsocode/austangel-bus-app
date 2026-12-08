@@ -1,10 +1,10 @@
 # Austangel Service Terms — Draft for owner and legal review
 
-**Status: Draft; do not publish or use as a binding agreement yet.** The legal operator, monitored support contact, applicable jurisdiction, and final service/safety terms are not confirmed. These terms must be reviewed by the operator and qualified counsel and reconciled with any school or transportation contract.
+**Status: Draft; do not publish or use as a binding agreement yet.** The owner supplied the operator name **AUSTANGEL NIG.LTD** and support email **austangel2004@gmail.com**; verify the legal name against CAC records and confirm the mailbox is monitored. Nigeria, the United States, and the United Kingdom are provisional launch markets; exact availability, applicable jurisdictions, and final service/safety terms need owner and qualified-counsel review and reconciliation with any school or transportation contract.
 
 ## 1. Operator and contact
 
-The service is operated by **[owner must provide exact legal person or entity name]** (“Austangel,” “we,” or “us”). For account, trip, safety, or privacy support, contact **[owner must provide a monitored email address or phone number]**. Do not publish until these details work and are monitored.
+The service is operated by **AUSTANGEL NIG.LTD** (“Austangel,” “we,” or “us”), subject to verification of the exact registered name and status. For account, trip, safety, or privacy support, contact **[austangel2004@gmail.com](mailto:austangel2004@gmail.com)**. Confirm the mailbox is monitored before publication. No support phone is currently configured.
 
 ## 2. Who may use the service
 
@@ -46,7 +46,7 @@ Do not use the app while driving in a way that distracts you. Do not misuse loca
 
 ## 10. Terms requiring owner and counsel review
 
-**Governing law and dispute process:** [Owner and qualified counsel must define]<br>
+**Governing law and dispute process:** [Owner and qualified counsel must define for the confirmed launch jurisdictions]<br>
 **Liability and warranty terms:** [Owner and qualified counsel must review]<br>
 **Effective date:** [Set after approval and publication]
 

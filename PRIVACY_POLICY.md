@@ -1,6 +1,6 @@
 # Austangel Privacy Notice — Draft for owner and legal review
 
-**Status: Draft; do not publish yet.** The legal operator name, monitored privacy contact, applicable jurisdictions, child-data consent process, and retention schedule have not been confirmed. The app does not currently capture a verifiable parental-consent record or automatically expire live-location and attendance data. Do not enter real student data until the operator and participating school have approved the required notices, authority, and retention arrangements.
+**Status: Draft; do not publish yet.** The owner supplied the operator name **AUSTANGEL NIG.LTD** and privacy/support email **austangel2004@gmail.com**; verify the exact legal name against CAC records and confirm the mailbox is monitored. The owner identified Nigeria, the United States, and the United Kingdom as launch markets, with broader availability still to be decided. Child-data consent/authorization and the retention schedule still need owner, school, and legal review. The app does not currently capture a verifiable parental-consent record or automatically expire live-location and attendance data. Do not enter real student data until the operator and participating school have approved the required notices, authority, and retention arrangements.
 
 This notice describes the current Austangel app source and configured service. It must be checked against the exact release build and the operator's contracts before publication.
 
@@ -54,14 +54,14 @@ The app uses Firebase Authentication, Firestore and Realtime Database rules, and
 
 ## Operator and contact
 
-**Legal service operator:** [Owner must provide exact legal person or entity name]<br>
-**Privacy contact:** [Owner must provide a monitored email address]<br>
-**Support contact:** [Owner must provide a monitored email address or phone number]<br>
+**Legal service operator:** AUSTANGEL NIG.LTD (owner-provided; verify exact registered name and status)<br>
+**Privacy contact:** [austangel2004@gmail.com](mailto:austangel2004@gmail.com) (owner-provided; confirm monitoring)<br>
+**Support contact:** [austangel2004@gmail.com](mailto:austangel2004@gmail.com) (email only; no support phone configured)<br>
 **Mailing address, if legally required:** [Owner must provide]<br>
-**Applicable jurisdictions:** [Owner and counsel must confirm]<br>
+**Provisional launch markets:** Nigeria, United States, and United Kingdom; confirm exact availability and applicable jurisdictions with counsel before publication. Broader worldwide distribution is not yet confirmed.<br>
 **Effective date:** [Set after approval and publication]
 
-Do not publish while these fields are incomplete. Reconcile this notice with the iOS App Privacy details, Google Play Data safety form, the final app build, and any school/customer agreement.
+Do not publish until the operator identity is verified, any required mailing address is supplied, launch jurisdictions are confirmed, and counsel approves the notice. Reconcile it with the iOS App Privacy details, Google Play Data safety form, the final app build, and any school/customer agreement.
 
 ## Official and provider references
 

@@ -11,6 +11,7 @@ import { AuthProvider, useAuthContext } from '@/providers/AuthProvider';
 import { UnitProvider } from '@/providers/UnitProvider';
 import { Colors } from '@/constants/Colors';
 import { auth } from '@/services/firebase';
+import { isPublicLegalRoute, isPublicUnauthenticatedRoute } from '@/utils/navigation';
 
 // This notice only reflects the device's Accessibility > Motion setting.
 LogBox.ignoreLogs(['[Reanimated] Reduced motion setting is enabled on this device']);
@@ -39,7 +40,9 @@ function RootNavigation() {
     const inAuthGroup = segments[0] === '(auth)';
     const inTabsGroup = segments[0] === '(tabs)';
     const inTravelGroup = segments[0] === '(travel)';
-    const currentScreen = (segments as string[])[1];
+    const routeSegments = segments as string[];
+    const currentScreen = routeSegments[1];
+    const isPublicRoute = isPublicUnauthenticatedRoute(routeSegments, Platform.OS === 'web' ? 'web' : 'native');
 
     if (status === 'unauthorized' && (inTabsGroup || inTravelGroup)) {
       router.replace('/(auth)/login');
@@ -47,7 +50,7 @@ function RootNavigation() {
     }
 
     // If user hasn't selected a service yet and is not in auth flow, go to service selector
-    if (!primaryService && !inAuthGroup) {
+    if (!primaryService && !inAuthGroup && !isPublicRoute) {
       router.replace('/(auth)/select-service');
       return;
     }
@@ -75,6 +78,10 @@ function RootNavigation() {
       }
       return;
     }
+
+    // Privacy and terms are public disclosures. Keep them open for both signed-out
+    // visitors and signed-in users rather than redirecting to a service dashboard.
+    if (isPublicLegalRoute(routeSegments)) return;
 
     // User is authorized and in tabs or travel group, let them navigate freely
     if (status === 'authorized' && (inTabsGroup || inTravelGroup)) {
@@ -120,6 +127,8 @@ function RootNavigation() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="(travel)" />
+      <Stack.Screen name="privacy" />
+      <Stack.Screen name="terms" />
       <Stack.Screen name="+not-found" />
     </Stack>
   );

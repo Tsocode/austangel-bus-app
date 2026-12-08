@@ -18,7 +18,8 @@ const ROOT = 'liveLocations';
 
 export function subscribeToLiveLocation(
   busId: string,
-  callback: (location: LiveLocation | null) => void
+  callback: (location: LiveLocation | null) => void,
+  onError: (error: Error) => void = (error) => console.warn('Live location subscription failed:', error)
 ): Unsubscribe {
   const locationRef = ref(realtimeDb, `${ROOT}/${busId}`);
   return onValue(locationRef, (snapshot) => {
@@ -28,7 +29,7 @@ export function subscribeToLiveLocation(
     } else {
       callback(null);
     }
-  });
+  }, onError);
 }
 
 export async function updateLiveLocation(busId: string, location: LiveLocation): Promise<void> {
@@ -41,13 +42,14 @@ export async function updateLiveLocation(busId: string, location: LiveLocation):
 
 export function subscribeToLiveVehicleSpeed(
   busId: string,
-  callback: (speed: LiveVehicleSpeed | null) => void
+  callback: (speed: LiveVehicleSpeed | null) => void,
+  onError: (error: Error) => void = (error) => console.warn('Live speed subscription failed:', error)
 ): Unsubscribe {
   const speedRef = ref(realtimeDb, `liveVehicleSpeeds/${busId}`);
   return onValue(speedRef, (snapshot) => {
     const value = snapshot.val();
     callback(value ? value as LiveVehicleSpeed : null);
-  });
+  }, onError);
 }
 
 export async function updateLiveVehicleSpeed(busId: string, speed: LiveVehicleSpeed): Promise<void> {

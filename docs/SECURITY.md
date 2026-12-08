@@ -16,7 +16,7 @@ These statements describe intended code/configuration behavior and are not a cer
 - The default MapLibre/OpenFreeMap build does not use or embed Google Maps keys. iOS Expo Go previews use the bundled Apple Maps renderer. If `EXPO_PUBLIC_MAPS_PROVIDER=google` is enabled later, restrict each Google Maps key by its application/web origin and allowed Maps APIs; never embed server-side Google credentials in the app.
 - Use separate development and production Firebase projects. Do not run local app tests against production data.
 - Configure App Check and monitor Firebase Auth/Functions access as appropriate for the deployment.
-- Decide and implement data retention, account deletion, backup expiration, incident handling, and access-request workflows.
+- Verify the self-service account-deletion flow against the deployed project, and define data retention, backup expiration, incident handling, and access-request workflows.
 - Review child-data consent, privacy notice, terms, payment/refund policy, and store disclosures with the service owner and qualified counsel.
 - Verify all native permissions, maps, location behavior, rules, payment and refund handling on actual iOS and Android builds.
 
@@ -24,7 +24,7 @@ These statements describe intended code/configuration behavior and are not a cer
 
 - School driver location is foreground-only; no background GPS task is configured.
 - There is no scheduled cleanup for location records, check-ins, school trips, or user data.
-- There is no complete in-app account deletion flow.
+- Self-service account deletion is implemented in Settings and a callable Function; production end-to-end verification and automatic data-retention cleanup remain outstanding.
 - Automated rule tests, audit logging for every admin action, crash reporting, and an incident response process are not established by this repository.
 
 Never commit Firebase service-account files, `.env` files, Stripe secret keys, or the admin promotion secret. Rotate any secret that has been exposed.

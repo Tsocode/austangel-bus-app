@@ -1,4 +1,4 @@
-import { getLandingRouteForRole } from '@/utils/navigation';
+import { getLandingRouteForRole, isPublicLegalRoute, isPublicUnauthenticatedRoute } from '@/utils/navigation';
 
 describe('navigation helpers', () => {
   it('returns default landing for unknown role', () => {
@@ -19,5 +19,21 @@ describe('navigation helpers', () => {
 
   it('returns landing for admin', () => {
     expect(getLandingRouteForRole('admin')).toBe('/(tabs)/admin');
+  });
+
+  it('keeps privacy and terms public before service selection', () => {
+    expect(isPublicUnauthenticatedRoute(['privacy'], 'web')).toBe(true);
+    expect(isPublicUnauthenticatedRoute(['terms'], 'web')).toBe(true);
+    expect(isPublicLegalRoute(['privacy'])).toBe(true);
+    expect(isPublicLegalRoute(['terms'])).toBe(true);
+    expect(isPublicLegalRoute(['(tabs)', 'settings'])).toBe(false);
+  });
+
+  it('keeps the web landing page public but not protected app routes', () => {
+    expect(isPublicUnauthenticatedRoute([], 'web')).toBe(true);
+    expect(isPublicUnauthenticatedRoute(['index'], 'web')).toBe(true);
+    expect(isPublicUnauthenticatedRoute(['(tabs)', 'settings'], 'web')).toBe(false);
+    expect(isPublicUnauthenticatedRoute(['(auth)', 'login'], 'web')).toBe(false);
+    expect(isPublicUnauthenticatedRoute([], 'native')).toBe(false);
   });
 });

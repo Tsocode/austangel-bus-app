@@ -6,6 +6,7 @@ export default ({ config }) => {
   const iosMapsKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_API_KEY || legacyMapsKey;
   const webMapsKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY;
   const useGoogleMaps = process.env.EXPO_PUBLIC_MAPS_PROVIDER === 'google';
+  const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || 'austangel2004@gmail.com';
 
   return {
     ...config,
@@ -28,7 +29,6 @@ export default ({ config }) => {
         foregroundImage: './assets/images/adaptive-icon.png',
         backgroundColor: '#102128',
       },
-      edgeToEdgeEnabled: true,
     },
     web: {
       bundler: 'metro',
@@ -72,7 +72,7 @@ export default ({ config }) => {
       expoPublicFirebaseStorageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
       expoPublicFirebaseMessagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
       expoPublicFirebaseAppId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
-      expoPublicSupportEmail: process.env.EXPO_PUBLIC_SUPPORT_EMAIL,
+      expoPublicSupportEmail: supportEmail,
       expoPublicSupportPhone: process.env.EXPO_PUBLIC_SUPPORT_PHONE,
       expoPublicGoogleMapsAndroidApiKey: useGoogleMaps ? androidMapsKey : undefined,
       expoPublicGoogleMapsIosApiKey: useGoogleMaps ? iosMapsKey : undefined,

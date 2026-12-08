@@ -29,6 +29,7 @@
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="austangel"/>
         <data android:scheme="exp+austangel"/>
+        <data android:scheme="exp+austangelapp"/>
       </intent-filter>
     </activity>
   </application>

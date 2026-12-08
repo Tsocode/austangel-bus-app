@@ -13,6 +13,9 @@ import { Bus } from '@/models/bus';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
 import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
+import { isFreshLocationTimestamp } from '@/utils/locationFreshness';
+import { withTimeout } from '@/utils/withTimeout';
+import { subscribeWithTimeout } from '@/utils/subscribeWithTimeout';
 import { formatSpeed } from '@/utils/units';
 import { useDistanceUnit } from '@/providers/UnitProvider';
 import { getBus, listBusesForSchoolStaff } from '@/services/firestore/buses';
@@ -28,6 +31,21 @@ import {
 import { clearEmbeddedLiveVehicleSpeed, clearLiveVehicleSpeed, updateLiveLocation, updateLiveVehicleSpeed } from '@/services/realtime/locations';
 
 type Coordinate = { latitude: number; longitude: number };
+type TripLocation = { tripId: string; coords: Coordinate; timestamp: number };
+const MAX_LOCATION_AGE_MS = 2 * 60 * 1000;
+const GPS_REQUEST_TIMEOUT_MS = 15_000;
+
+function isUsablePosition(position: Location.LocationObject): boolean {
+  const { coords, timestamp } = position;
+  return Number.isFinite(coords.latitude) && Math.abs(coords.latitude) <= 90 &&
+    Number.isFinite(coords.longitude) && Math.abs(coords.longitude) <= 180 &&
+    isFreshLocationTimestamp(timestamp, Date.now(), MAX_LOCATION_AGE_MS);
+}
+
+function getCheckinLocation(location: TripLocation | null, tripId: string): Coordinate | null {
+  return location?.tripId === tripId && isFreshLocationTimestamp(location.timestamp, Date.now(), MAX_LOCATION_AGE_MS)
+    ? location.coords : null;
+}
 
 export default function DriverToolsScreen() {
   const { profile, role, status } = useAuthContext();
@@ -38,14 +56,22 @@ export default function DriverToolsScreen() {
   const [roster, setRoster] = useState<BusRosterStudent[]>([]);
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
   const [checkinState, setCheckinState] = useState<{ tripId: string; items: Checkin[] } | null>(null);
-  const [location, setLocation] = useState<Coordinate | null>(null);
+  const [location, setLocation] = useState<TripLocation | null>(null);
   const [speedState, setSpeedState] = useState<{ tripId: string; speedKmh: number } | null>(null);
   const [locationStatus, setLocationStatus] = useState('Location is shared while a school trip is active.');
   const [loadedAssignment, setLoadedAssignment] = useState<string | null>(null);
   const [isSavingCheckin, setIsSavingCheckin] = useState(false);
   const [note, setNote] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [rosterReadyBusId, setRosterReadyBusId] = useState<string | null>(null);
+  const [tripsReadyBusId, setTripsReadyBusId] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [isSavingTrip, setIsSavingTrip] = useState(false);
+  const [gpsNeedsRetry, setGpsNeedsRetry] = useState(false);
+  const [gpsRetryCount, setGpsRetryCount] = useState(0);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
+  const tripActionPending = useRef(false);
+  const checkinPending = useRef(false);
 
   const staffId = profile?.id;
   const assignedBusId = profile?.assignedBusId;
@@ -58,6 +84,9 @@ export default function DriverToolsScreen() {
   const isAttendant = role === 'attendant';
   const assignedBus = useMemo(() => bus, [bus]);
   const isTripActive = activeTrip?.status === 'in_progress';
+  const rosterReady = !!currentBusId && rosterReadyBusId === currentBusId;
+  const tripsReady = !!currentBusId && tripsReadyBusId === currentBusId;
+  const checkinsReady = !!activeTripId && checkinState?.tripId === activeTripId;
   const latestStatusByStudent = useMemo(() => {
     const checkins = checkinState && activeTripId === checkinState.tripId ? checkinState.items : [];
     return latestSchoolCheckins(checkins);
@@ -68,12 +97,8 @@ export default function DriverToolsScreen() {
     const resolveBus = async () => {
       if (staffId) {
         if (assignedBusId) {
-          try {
-            const assigned = await getBus(assignedBusId);
-            if (assigned) return assigned;
-          } catch {
-            // Assignment may have changed since this cached profile was loaded.
-          }
+          const assigned = await getBus(assignedBusId);
+          if (assigned) return assigned;
         }
         const buses = await listBusesForSchoolStaff(staffId);
         return buses[0] ?? null;
@@ -83,31 +108,51 @@ export default function DriverToolsScreen() {
 
     let stopRoster: (() => void) | undefined;
     let stopTrips: (() => void) | undefined;
-    resolveBus().then((nextBus) => {
+    withTimeout(resolveBus(), 'Loading the school bus timed out. Check your connection and retry.', 10_000).then((nextBus) => {
       if (!alive) return;
       setErrorMessage(null);
+      setRosterReadyBusId(null);
+      setTripsReadyBusId(null);
       setBus(nextBus);
       setRoster([]);
       setActiveTrip(null);
+      setCheckinState(null);
       if (!nextBus) {
         setRoster([]);
         setActiveTrip(null);
         return;
       }
-      stopRoster = subscribeToBusRoster(nextBus.id, (students) => {
-        if (alive) setRoster(students);
+      stopRoster = subscribeWithTimeout<BusRosterStudent[]>((onValue, onError) => subscribeToBusRoster(nextBus.id, onValue, onError), (students) => {
+        if (alive) {
+          setRoster(students);
+          setRosterReadyBusId(nextBus.id);
+        }
       }, (error) => {
-        if (alive) setErrorMessage(`Could not load this bus roster: ${error.message}`);
-      });
-      stopTrips = subscribeToBusTrips(nextBus.id, (trips) => {
+        if (alive) {
+          setRoster([]);
+          setRosterReadyBusId(null);
+          setErrorMessage(`Could not load this bus roster: ${error.message}`);
+        }
+      }, 'Roster loading timed out. Check your connection and retry.', 15_000);
+      stopTrips = subscribeWithTimeout<Trip[]>((onValue, onError) => subscribeToBusTrips(nextBus.id, onValue, onError), (trips) => {
         if (!alive) return;
         const current = trips.sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))[0] ?? null;
+        setCheckinState((previous) => previous?.tripId === current?.id ? previous : null);
         setActiveTrip(current);
+        setTripsReadyBusId(nextBus.id);
       }, (error) => {
-        if (alive) setErrorMessage(`Could not load school trips: ${error.message}`);
-      });
+        if (alive) {
+          setTripsReadyBusId(null);
+          setActiveTrip(null);
+          setCheckinState(null);
+          setLocationStatus('Waiting for trip status before sharing GPS.');
+          setErrorMessage(`Could not load school trips: ${error.message}`);
+        }
+      }, 'Trip status loading timed out. Check your connection and retry.', 15_000);
     }).catch((error: unknown) => {
       if (alive) {
+        stopRoster?.();
+        stopTrips?.();
         setBus(null);
         setRoster([]);
         setActiveTrip(null);
@@ -120,47 +165,88 @@ export default function DriverToolsScreen() {
       stopRoster?.();
       stopTrips?.();
     };
-  }, [assignedBusId, assignmentKey, staffId]);
+  }, [assignedBusId, assignmentKey, staffId, retryCount]);
 
   useEffect(() => {
     const tripId = activeTrip?.id;
-    if (!tripId) return;
+    if (isLoading || !tripsReady || !tripId) return;
     let active = true;
-    const unsubscribe = subscribeToTripCheckins(tripId, (items) => {
+    const unsubscribe = subscribeWithTimeout<Checkin[]>((onValue, onError) => subscribeToTripCheckins(tripId, onValue, onError), (items) => {
       if (active) setCheckinState({ tripId, items });
     }, (error) => {
-      if (active) setErrorMessage(`Could not load trip check-ins: ${error.message}`);
-    });
+      if (active) {
+        setCheckinState(null);
+        setErrorMessage(`Could not load trip check-ins: ${error.message}`);
+      }
+    }, 'Check-in loading timed out. Check your connection and retry.', 15_000);
     return () => { active = false; unsubscribe(); };
-  }, [activeTrip?.id]);
+  }, [activeTrip?.id, isLoading, tripsReady, retryCount]);
 
   useEffect(() => {
-    if (isLoading || !isDriver || !activeTripId || !currentBusId || !staffId) return;
+    if (isLoading || !tripsReady || !isDriver || !activeTripId || !currentBusId || !staffId) return;
     let cancelled = false;
+    let publishSequence = 0;
     let subscription: Location.LocationSubscription | null = null;
+    let freshnessTimer: ReturnType<typeof setTimeout> | undefined;
+    let watchAbandoned = false;
+    let watchReady = false;
+    let latestPublishedAt: number | null = null;
+    const markStale = () => {
+      publishSequence++;
+      latestPublishedAt = null;
+      clearTimeout(freshnessTimer);
+      setLocation(null);
+      setSpeedState(null);
+      setLocationStatus('GPS location is stale. Check location services or retry GPS.');
+      setGpsNeedsRetry(true);
+    };
 
     const startGpsWatch = async () => {
       try {
-        const permission = await Location.requestForegroundPermissionsAsync();
+        const permission = await withTimeout(
+          Location.requestForegroundPermissionsAsync(),
+          'GPS permission request timed out.',
+          GPS_REQUEST_TIMEOUT_MS
+        );
         if (cancelled) return;
         if (!permission.granted) {
           setLocationStatus('Location permission is required to broadcast the bus GPS.');
+          setGpsNeedsRetry(true);
           return;
         }
-        const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        const position = await withTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+          'Getting the GPS location timed out.',
+          GPS_REQUEST_TIMEOUT_MS
+        );
         if (cancelled) return;
-        const publish = (coords: Location.LocationObjectCoords) => {
+        const publish = (position: Location.LocationObject) => {
           if (cancelled) return;
+          const currentSequence = ++publishSequence;
+          clearTimeout(freshnessTimer);
+          const { coords, timestamp } = position;
+          latestPublishedAt = null;
+          if (!isUsablePosition(position)) {
+            setLocation(null);
+            setSpeedState(null);
+            setLocationStatus('GPS location is stale or invalid. Check location services or retry GPS.');
+            setGpsNeedsRetry(true);
+            return;
+          }
           const next = { latitude: coords.latitude, longitude: coords.longitude };
           const nextSpeedKmh = coords.speed != null && Number.isFinite(coords.speed) && coords.speed >= 0
             ? coords.speed * 3.6
             : null;
-          setLocation(next);
+          setLocation({ tripId: activeTripId, coords: next, timestamp });
           if (activeTripId) {
             setSpeedState(nextSpeedKmh == null ? null : { tripId: activeTripId, speedKmh: nextSpeedKmh });
           }
-          setLocationStatus(`GPS active · ${new Date().toLocaleTimeString()}`);
-          const updatedAt = Date.now();
+          setLocationStatus('Sending bus GPS...');
+          freshnessTimer = setTimeout(() => {
+            if (cancelled || currentSequence !== publishSequence) return;
+            markStale();
+          }, Math.max(0, MAX_LOCATION_AGE_MS - (Date.now() - timestamp) + 1));
+          const updatedAt = timestamp;
           void Promise.all([
             updateLiveLocation(currentBusId, {
               ...next,
@@ -170,34 +256,78 @@ export default function DriverToolsScreen() {
             nextSpeedKmh == null
               ? clearLiveVehicleSpeed(currentBusId)
               : updateLiveVehicleSpeed(currentBusId, { speed: nextSpeedKmh, updatedAt }),
-          ]).catch((error) => {
+          ]).then(() => {
+            if (!cancelled && currentSequence === publishSequence) {
+              if (!isFreshLocationTimestamp(updatedAt, Date.now(), MAX_LOCATION_AGE_MS)) {
+                markStale();
+                return;
+              }
+              latestPublishedAt = updatedAt;
+              if (watchReady) {
+                setLocationStatus(`GPS active · ${new Date(updatedAt).toLocaleTimeString()}`);
+                setGpsNeedsRetry(false);
+              } else {
+                setLocationStatus('Starting GPS monitoring...');
+              }
+            }
+          }, (error) => {
             console.error('Could not publish live school bus GPS:', error);
-            setLocationStatus('GPS is on, but the bus location could not be sent. Check your connection.');
+            if (!cancelled && currentSequence === publishSequence) {
+              setLocationStatus('GPS is on, but the bus location or speed could not be sent. Check your connection.');
+              setGpsNeedsRetry(true);
+            }
           });
         };
-        publish(position.coords);
-        subscription = await Location.watchPositionAsync(
+        publish(position);
+        const watch = Location.watchPositionAsync(
           { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 5000, distanceInterval: 8 },
-          (nextPosition) => publish(nextPosition.coords)
-        );
-        if (cancelled) subscription.remove();
-        else locationSubscription.current = subscription;
+          (nextPosition) => { if (!watchAbandoned) publish(nextPosition); }
+        ).then((nextSubscription) => {
+          if (cancelled || watchAbandoned) {
+            nextSubscription.remove();
+            return null;
+          }
+          return nextSubscription;
+        });
+        subscription = await withTimeout(watch, 'Starting GPS monitoring timed out.', GPS_REQUEST_TIMEOUT_MS);
+        if (cancelled) subscription?.remove();
+        else if (subscription) {
+          watchReady = true;
+          locationSubscription.current = subscription;
+          if (latestPublishedAt !== null) {
+            if (isFreshLocationTimestamp(latestPublishedAt, Date.now(), MAX_LOCATION_AGE_MS)) {
+              setLocationStatus(`GPS active · ${new Date(latestPublishedAt).toLocaleTimeString()}`);
+              setGpsNeedsRetry(false);
+            } else {
+              markStale();
+            }
+          }
+        }
       } catch (error) {
         if (cancelled) return;
+        watchAbandoned = true;
+        publishSequence++;
+        clearTimeout(freshnessTimer);
+        setLocation(null);
+        setSpeedState(null);
         console.error('School bus GPS watch failed:', error);
-        setLocationStatus('Could not start GPS. Check that location services are enabled.');
+        setLocationStatus(error instanceof Error && error.message.endsWith('timed out.')
+          ? `${error.message} Check location services or retry GPS.`
+          : 'Could not start GPS. Check that location services are enabled.');
+        setGpsNeedsRetry(true);
       }
     };
     void startGpsWatch();
     return () => {
       cancelled = true;
+      clearTimeout(freshnessTimer);
       subscription?.remove();
       if (locationSubscription.current === subscription) locationSubscription.current = null;
     };
-  }, [isLoading, isDriver, activeTripId, currentBusId, staffId]);
+  }, [isLoading, tripsReady, isDriver, activeTripId, currentBusId, staffId, gpsRetryCount]);
 
   useEffect(() => {
-    if (!isTripActive) {
+    if (!isLoading && tripsReady && !isTripActive) {
       if (isDriver && currentBusId) {
         void Promise.all([
           clearLiveVehicleSpeed(currentBusId),
@@ -207,57 +337,77 @@ export default function DriverToolsScreen() {
         );
       }
     }
-  }, [isTripActive, isDriver, currentBusId]);
+  }, [isLoading, isTripActive, isDriver, currentBusId, tripsReady]);
 
   const handleTripToggle = async () => {
+    if (tripActionPending.current) return;
+    if (!tripsReady) {
+      Alert.alert('Trip status unavailable', 'Wait for trip status or retry loading before starting or ending a trip.');
+      return;
+    }
     if (!staffId || !assignedBus) {
       Alert.alert('No bus assigned', 'Ask an administrator to assign you to a school bus.');
       return;
     }
-    if (!assignedBus.routeId) {
+    if (!isTripActive && !assignedBus.routeId) {
       Alert.alert('Route not assigned', 'Ask an administrator to assign a route to this bus before starting a trip.');
       return;
     }
-    if (isTripActive && activeTrip) {
-      try {
+    tripActionPending.current = true;
+    setIsSavingTrip(true);
+    try {
+      if (isTripActive && activeTrip) {
         await finishSchoolTrip(activeTrip.id);
         locationSubscription.current?.remove();
         locationSubscription.current = null;
-        Haptics.selectionAsync().catch(() => undefined);
-      } catch (error) {
-        Alert.alert('Could not end trip', error instanceof Error ? error.message : 'Please try again.');
+      } else {
+        const permission = await withTimeout(
+          Location.requestForegroundPermissionsAsync(),
+          'GPS permission request timed out. Please try again.',
+          GPS_REQUEST_TIMEOUT_MS
+        );
+        if (!permission.granted) {
+          Alert.alert('Location permission needed', 'Allow location access before starting a school bus trip.');
+          return;
+        }
+        const position = await withTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+          'Getting the GPS location timed out. Please try again.',
+          GPS_REQUEST_TIMEOUT_MS
+        );
+        if (!isUsablePosition(position)) {
+          throw new Error('GPS location is stale or invalid. Check location services and try again.');
+        }
+        await startSchoolTrip(assignedBus.id, assignedBus.routeId, staffId);
       }
-      return;
-    }
-    try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Location permission needed', 'Allow location access before starting a school bus trip.');
-        return;
-      }
-      await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      await startSchoolTrip(assignedBus.id, assignedBus.routeId, staffId);
       Haptics.selectionAsync().catch(() => undefined);
     } catch (error) {
-      console.error('Could not start school trip:', error);
-      Alert.alert('Could not start trip', error instanceof Error ? error.message : 'Check your GPS and try again.');
+      console.error('Could not update school trip:', error);
+      Alert.alert(isTripActive ? 'Could not end trip' : 'Could not start trip', error instanceof Error ? error.message : 'Please check your connection and try again.');
+    } finally {
+      tripActionPending.current = false;
+      setIsSavingTrip(false);
     }
   };
 
   const handleCheckin = async (student: BusRosterStudent, type: CheckinType) => {
-    if (!staffId || !assignedBus || !activeTrip) {
-      Alert.alert('No active trip', 'The driver must start this bus trip before recording attendance.');
+    if (checkinPending.current) return;
+    if (!staffId || !assignedBus || !activeTrip || !rosterReady || !tripsReady || !checkinsReady) {
+      Alert.alert('Check-ins unavailable', 'Wait for the active trip and attendance data, or retry loading.');
       return;
     }
+    checkinPending.current = true;
     try {
       setIsSavingCheckin(true);
-      await recordSchoolCheckin(activeTrip.id, assignedBus.id, student, type, staffId, location, note);
+      const checkinLocation = getCheckinLocation(location, activeTrip.id);
+      await recordSchoolCheckin(activeTrip.id, assignedBus.id, student, type, staffId, checkinLocation, note);
       setNote('');
       Haptics.selectionAsync().catch(() => undefined);
     } catch (error) {
       console.error('Could not record student check-in:', error);
       Alert.alert('Check-in was not saved', error instanceof Error ? error.message : 'Check your connection and try again.');
     } finally {
+      checkinPending.current = false;
       setIsSavingCheckin(false);
     }
   };
@@ -274,7 +424,7 @@ export default function DriverToolsScreen() {
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.heading, { color: theme.text }]}>{isAttendant ? 'Attendant Check-ins' : 'Driver Tools'}</Text>
             {!assignedBus ? (
-              <Text style={[styles.description, { color: theme.icon }]}>No school bus is assigned to your profile yet. Ask an administrator to add you to a bus.</Text>
+              <Text style={[styles.description, { color: theme.icon }]}>{errorMessage ? 'School bus assignment unavailable.' : 'No school bus is assigned to your profile yet. Ask an administrator to add you to a bus.'}</Text>
             ) : <>
               <View style={styles.section}>
                 <Text style={[styles.sectionTitle, { color: theme.text }]}>Assigned Bus</Text>
@@ -284,40 +434,58 @@ export default function DriverToolsScreen() {
 
               {isDriver ? <View style={styles.section}>
                 <Text style={[styles.sectionTitle, { color: theme.text }]}>School trip GPS</Text>
-                <Text style={[styles.sectionHint, { color: theme.icon }]}>{isTripActive ? locationStatus : 'Start the trip to share continuous GPS with parents and the school.'}</Text>
+                <Text style={[styles.sectionHint, { color: theme.icon }]}>{!tripsReady ? 'Trip status unavailable or loading; GPS sharing is paused.' : isTripActive ? locationStatus : 'Start the trip to share continuous GPS with parents and the school.'}</Text>
+                {tripsReady && isTripActive && gpsNeedsRetry ? <Button title="Retry GPS" onPress={() => {
+                  setGpsNeedsRetry(false);
+                  setLocationStatus('Restarting bus GPS...');
+                  setGpsRetryCount((count) => count + 1);
+                }} color={theme.tint} /> : null}
                 {isTripActive && speedKmh != null ? (
                   <View style={[styles.speedBadge, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
                     <Text style={[styles.speedLabel, { color: theme.icon }]}>Current GPS speed</Text>
                     <Text style={[styles.speedValue, { color: theme.text }]}>{formatSpeed(speedKmh, unit)}</Text>
                   </View>
                 ) : null}
-                <Button title={isTripActive ? 'End Trip' : 'Start Trip'} onPress={handleTripToggle} color={theme.tint} />
+                <Button title={isSavingTrip ? 'Saving trip...' : isTripActive ? 'End Trip' : 'Start Trip'} onPress={handleTripToggle} disabled={!tripsReady || isSavingTrip} color={theme.tint} />
               </View> : null}
 
               <View style={styles.section}>
                 <Text style={[styles.sectionTitle, { color: theme.text }]}>Student roster</Text>
                 <Text style={[styles.sectionHint, { color: theme.icon }]}>
-                  {activeTrip ? `Active trip · ${activeTrip.shift ?? ''} ${activeTrip.date ?? ''}` : isDriver ? 'Start a trip before marking students.' : 'Waiting for the driver to start the bus trip.'}
+                  {!tripsReady ? 'Trip status unavailable or loading.' : activeTrip ? `Active trip · ${activeTrip.shift ?? ''} ${activeTrip.date ?? ''}` : isDriver ? 'Start a trip before marking students.' : 'Waiting for the driver to start the bus trip.'}
                 </Text>
-                {roster.length === 0 ? <Text style={[styles.sectionHint, { color: theme.icon }]}>No students are assigned to this bus. Assign each student a defaultBusId under their parent account.</Text> : null}
+                {!rosterReady ? <Text style={[styles.sectionHint, { color: theme.icon }]}>Student roster is unavailable or still loading.</Text> :
+                  roster.length === 0 ? <Text style={[styles.sectionHint, { color: theme.icon }]}>No students are assigned to this bus. Assign each student a defaultBusId under their parent account.</Text> : null}
                 {roster.map((student) => {
                   const lastCheckin = latestStatusByStudent.get(schoolStudentKey(student.parentId, student.id));
-                  const statusLabel = !lastCheckin ? 'Expected' : lastCheckin.type === 'boarded' ? 'On bus' : 'Dropped off';
+                  const statusLabel = !tripsReady || (activeTrip && !checkinsReady) ? 'Check-ins unavailable or loading' :
+                    !lastCheckin ? 'Expected' : lastCheckin.type === 'boarded' ? 'On bus' : 'Dropped off';
                   return <View key={`${student.parentId}/${student.id}`} style={[styles.studentRow, { borderBottomColor: theme.border }]}>
                     <View style={styles.studentDetails}>
                       <Text style={[styles.studentName, { color: theme.text }]}>{student.displayName}</Text>
                       <Text style={[styles.sectionHint, { color: theme.icon }]}>{statusLabel}</Text>
                     </View>
                     <View style={styles.checkinActions}>
-                      <Button title="On" onPress={() => handleCheckin(student, 'boarded')} disabled={!activeTrip || isSavingCheckin} color="#16a34a" />
-                      <Button title="Off" onPress={() => handleCheckin(student, 'dropped')} disabled={!activeTrip || isSavingCheckin} color="#d97706" />
+                      <Button title="On" onPress={() => handleCheckin(student, 'boarded')} disabled={!activeTrip || !rosterReady || !tripsReady || !checkinsReady || isSavingCheckin} color="#16a34a" />
+                      <Button title="Off" onPress={() => handleCheckin(student, 'dropped')} disabled={!activeTrip || !rosterReady || !tripsReady || !checkinsReady || isSavingCheckin} color="#d97706" />
                     </View>
                   </View>;
                 })}
                 <TextInput value={note} onChangeText={setNote} placeholder="Optional note for the next check-in" placeholderTextColor={theme.icon} style={[styles.input, { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }]} maxLength={500} />
               </View>
             </>}
-            {errorMessage ? <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text> : null}
+            {errorMessage ? <>
+              <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text>
+              <Button title="Retry school data" onPress={() => {
+                setErrorMessage(null);
+                setLoadedAssignment(null);
+                setCheckinState(null);
+                setRosterReadyBusId(null);
+                setTripsReadyBusId(null);
+                setLocationStatus('Waiting for trip status before sharing GPS.');
+                setRetryCount((count) => count + 1);
+              }} color={theme.tint} />
+            </> : null}
           </View>
         </ScrollView>
       </SafeAreaView>

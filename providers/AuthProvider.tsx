@@ -3,16 +3,10 @@ import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, 
 import { AustangelUser, UserRole, ServiceType } from '@/models/user';
 import { auth } from '@/services/firebase';
 import { getUserProfile, updateUserPreferredService, waitForSignupProfileSetup } from '@/services/firestore/users';
+import { withTimeout } from '@/utils/withTimeout';
 
 type AuthStatus = 'idle' | 'loading' | 'authorized' | 'unauthorized' | 'profile-error';
 const PROFILE_REQUEST_TIMEOUT_MS = 10_000;
-
-function withTimeout<T>(operation: Promise<T>, message: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(message)), PROFILE_REQUEST_TIMEOUT_MS);
-    operation.then(resolve, reject).finally(() => clearTimeout(timeout));
-  });
-}
 
 interface AuthContextValue {
   status: AuthStatus;
@@ -53,7 +47,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!isCurrentRequest()) return;
       const userProfile = await withTimeout(
         getUserProfile(firebaseAccount.uid),
-        'Profile request timed out'
+        'Profile request timed out',
+        PROFILE_REQUEST_TIMEOUT_MS
       );
       if (!isCurrentRequest()) return;
       if (!userProfile) {
@@ -107,7 +102,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (persistedService !== service) {
           await withTimeout(
             updateUserPreferredService(signedInUser.uid, service),
-            'Saving the service selection timed out.'
+            'Saving the service selection timed out.',
+            PROFILE_REQUEST_TIMEOUT_MS
           );
         }
       }

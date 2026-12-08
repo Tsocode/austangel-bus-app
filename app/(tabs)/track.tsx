@@ -36,6 +36,7 @@ import { Route, RouteStop } from '@/models/route';
 import { useAuthContext } from '@/providers/AuthProvider';
 import { useDistanceUnit } from '@/providers/UnitProvider';
 import { formatDistance, formatSpeed } from '@/utils/units';
+import { isFreshLocationTimestamp } from '@/utils/locationFreshness';
 import { getBus, listBuses, listBusesForParent, listBusesForSchoolStaff, updateBusDriver } from '@/services/firestore/buses';
 import { getRoute } from '@/services/firestore/routes';
 import { LiveLocation, LiveVehicleSpeed, subscribeToLiveLocation, subscribeToLiveVehicleSpeed } from '@/services/realtime/locations';
@@ -159,6 +160,8 @@ export default function TrackScreen() {
   const [showFullscreenStatus, setShowFullscreenStatus] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
+  const [locationErrorBusId, setLocationErrorBusId] = useState<string | null>(null);
+  const [locationRetryCount, setLocationRetryCount] = useState(0);
   const liveVehicleSpeed = selectedBusId && liveVehicleSpeedState?.busId === selectedBusId
     ? liveVehicleSpeedState.speed
     : null;
@@ -195,12 +198,18 @@ export default function TrackScreen() {
     return routeStops;
   }, [routeStops]);
 
-  const lastUpdatedAt = liveLocation?.updatedAt ?? null;
+  const lastUpdatedAt = typeof liveLocation?.updatedAt === 'number' &&
+    Number.isFinite(liveLocation.updatedAt) && liveLocation.updatedAt > 0
+    ? liveLocation.updatedAt : null;
   const hasFreshSchoolSpeed = canViewSchoolVehicleSpeed && liveVehicleSpeed != null &&
-    clockNow - liveVehicleSpeed.updatedAt <= 30_000;
-  const isStale = lastUpdatedAt ? clockNow - lastUpdatedAt > 2 * 60 * 1000 : false;
-  const busStatus = liveLocation ? (isStale ? 'GPS signal lost' : 'Bus live') : 'Waiting for GPS';
-  const busStatusColor = liveLocation ? (isStale ? '#d97706' : '#16a34a') : '#64748b';
+    Number.isFinite(liveVehicleSpeed.speed) && liveVehicleSpeed.speed >= 0 &&
+    isFreshLocationTimestamp(liveVehicleSpeed.updatedAt, clockNow, 30_000);
+  const isStale = liveLocation != null && !isFreshLocationTimestamp(lastUpdatedAt, clockNow, 2 * 60 * 1000);
+  const locationUnavailable = selectedBusId != null && locationErrorBusId === selectedBusId;
+  const busStatus = locationUnavailable ? 'Bus location unavailable' :
+    liveLocation ? (isStale ? 'GPS signal lost' : 'Bus live') : 'Waiting for GPS';
+  const busStatusColor = locationUnavailable ? '#d97706' :
+    liveLocation ? (isStale ? '#d97706' : '#16a34a') : '#64748b';
   const routeSummary = route.id === 'planned-route'
       ? 'Route not assigned'
       : routePoints.length ? `${routePoints.length} stops` : 'No stops assigned';
@@ -308,8 +317,18 @@ export default function TrackScreen() {
 
     const bus = buses.find((item) => item.id === selectedBusId);
     let active = true;
+    const timer = setTimeout(() => {
+      if (!active) return;
+      console.warn('Timed out waiting for bus location.');
+      setLocationErrorBusId(selectedBusId);
+      setLiveLocation(null);
+      setIsRefreshing(false);
+    }, 15_000);
     const unsubscribe = subscribeToLiveLocation(selectedBusId, (location) => {
       if (!active) return;
+      clearTimeout(timer);
+      setLocationErrorBusId(null);
+      setIsRefreshing(false);
       setLiveLocation(location);
       if (!location) return;
       setTrailCoords((previous) => {
@@ -317,10 +336,22 @@ export default function TrackScreen() {
         const last = previous[previous.length - 1];
         return last && haversineDistanceMeters(last, next) < 10 ? previous : [...previous, next];
       });
+    }, (error) => {
+      if (!active) return;
+      clearTimeout(timer);
+      console.warn('Bus location subscription failed:', error);
+      setLiveLocation(null);
+      setLocationErrorBusId(selectedBusId);
+      setIsRefreshing(false);
     });
     const unsubscribeSpeed = canViewSchoolVehicleSpeed
       ? subscribeToLiveVehicleSpeed(selectedBusId, (speed) => {
+          if (!active) return;
           setLiveVehicleSpeedState({ busId: selectedBusId, speed });
+        }, (error) => {
+          if (!active) return;
+          console.warn('Bus speed subscription failed:', error);
+          setLiveVehicleSpeedState({ busId: selectedBusId, speed: null });
         })
       : undefined;
 
@@ -344,10 +375,11 @@ export default function TrackScreen() {
 
     return () => {
       active = false;
+      clearTimeout(timer);
       unsubscribe();
       unsubscribeSpeed?.();
     };
-  }, [selectedBusId, buses, role, profile?.assignedBusId, canViewSchoolVehicleSpeed]);
+  }, [selectedBusId, buses, role, profile?.assignedBusId, canViewSchoolVehicleSpeed, locationRetryCount]);
 
   useEffect(() => {
     busCoordinate.setValue({
@@ -361,6 +393,8 @@ export default function TrackScreen() {
   const handleSelectBus = (busId: string) => {
     if (busId === selectedBusId) return;
     setSelectedBusId(busId);
+    setLocationErrorBusId(null);
+    setIsRefreshing(false);
     setDriverDraft(buses.find((bus) => bus.id === busId)?.driverName ?? '');
     setLiveLocation(null);
     setRoute(ROUTE_PLACEHOLDER);
@@ -572,23 +606,13 @@ export default function TrackScreen() {
     }
   };
 
-  const handleRefresh = async () => {
-    if (!selectedBusId) return;
-
+  const handleRefresh = () => {
+    if (!selectedBusId || isRefreshing) return;
     setIsRefreshing(true);
-    try {
-      // Reload live location
-      const unsubscribe = subscribeToLiveLocation(selectedBusId, (location) => {
-        if (location) {
-          setLiveLocation(location);
-        }
-        unsubscribe?.();
-      });
-    } catch (error) {
-      console.error('Refresh failed:', error);
-    } finally {
-      setIsRefreshing(false);
-    }
+    setLocationErrorBusId(null);
+    setLiveLocation(null);
+    setLiveVehicleSpeedState(null);
+    setLocationRetryCount((count) => count + 1);
   };
 
   const handleMapReady = useCallback((centerWhenEmpty: boolean) => {
@@ -851,7 +875,7 @@ export default function TrackScreen() {
               <Text style={[styles.fullscreenStatusDetails, { color: palette.textMuted }]} numberOfLines={1}>
                 {selectedBus?.driverName ? `Driver: ${selectedBus.driverName}  ·  ` : ''}
                 {hasFreshSchoolSpeed && liveVehicleSpeed ? `${formatSpeed(liveVehicleSpeed.speed, unit)}  ·  ` : ''}
-                {lastUpdatedAt ? `Updated ${formatAge(lastUpdatedAt)}` : 'Awaiting first location'}
+                {lastUpdatedAt ? `Updated ${formatAge(lastUpdatedAt)}` : liveLocation ? 'Update time unavailable' : 'Awaiting first location'}
               </Text>
             </View>
           ) : !isPickingRoutePoint ? (
@@ -953,6 +977,8 @@ export default function TrackScreen() {
           <Text style={[styles.bannerText, { color: palette.bannerText }]}>
             {requiresAssignment && !buses.length
               ? 'No bus assigned yet. You can still plan a personal route below.'
+              : locationUnavailable
+              ? 'Bus location is unavailable. Try refreshing or check your connection.'
               : liveLocation
               ? isStale ? 'Bus location is delayed. Check the last update below.' : 'Showing the latest bus location.'
               : 'Waiting for the driver to share a bus location.'}
@@ -1095,7 +1121,7 @@ export default function TrackScreen() {
           </View>
           <View style={[styles.trackingMetric, { backgroundColor: palette.screenBg }]}>
             <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Last updated</Text>
-            <Text style={[styles.metricValue, { color: palette.textStrong }]}>{lastUpdatedAt ? `${formatAge(lastUpdatedAt)}${isStale ? ' · Stale' : ''}` : 'Awaiting first location'}</Text>
+            <Text style={[styles.metricValue, { color: palette.textStrong }]}>{lastUpdatedAt ? `${formatAge(lastUpdatedAt)}${isStale ? ' · Stale' : ''}` : liveLocation ? 'Update time unavailable' : 'Awaiting first location'}</Text>
           </View>
         </View>
       </View>

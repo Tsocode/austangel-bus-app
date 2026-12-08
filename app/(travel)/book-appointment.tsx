@@ -24,6 +24,7 @@ import { TravelBookingInput, TravelFareQuote } from '@/models/travel-trip';
 import { TRAVEL_VEHICLE_MODELS, TravelVehicleModel } from '@/constants/travelVehicles';
 import { createTripRequest, quoteTravelFare } from '@/services/firebase-travel';
 import { LocationAutocomplete, PlaceResult } from '@/components/LocationAutocomplete';
+import { SupportContactCard } from '@/components/contact/SupportContactCard';
 import { Layout } from '@/constants/Layout';
 import { TRAVEL_BOOKING_ENABLED, TRAVEL_BOOKING_PAUSED_MESSAGE } from '@/constants/travelBooking';
 import { useDistanceUnit } from '@/providers/UnitProvider';
@@ -357,6 +358,13 @@ export default function BookAppointmentScreen() {
           {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
 
           {!TRAVEL_BOOKING_ENABLED ? <Text style={{ color: theme.colors.text }} accessibilityRole="alert">{TRAVEL_BOOKING_PAUSED_MESSAGE}</Text> : null}
+          {!TRAVEL_BOOKING_ENABLED ? <SupportContactCard
+            backgroundColor={typeof theme.colors.card === 'string' ? theme.colors.card : '#172d35'}
+            borderColor={typeof theme.colors.border === 'string' ? theme.colors.border : '#29434b'}
+            textColor={typeof theme.colors.text === 'string' ? theme.colors.text : '#e9f2f3'}
+            mutedColor={typeof theme.colors.text === 'string' ? theme.colors.text : '#b7c8cc'}
+            tint={primaryColor}
+          /> : null}
           <TouchableOpacity style={[styles.continueButton, { backgroundColor: primaryColor, opacity: submitting || !TRAVEL_BOOKING_ENABLED ? 0.7 : 1 }]} onPress={handleContinueToPayment} disabled={submitting || loadingQuote || !TRAVEL_BOOKING_ENABLED}>
             {submitting ? <ActivityIndicator color="#fff" /> : <>
               <Text style={styles.buttonText}>{TRAVEL_BOOKING_ENABLED ? 'Continue to secure payment' : 'Booking temporarily unavailable'}</Text>

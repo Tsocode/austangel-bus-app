@@ -1,6 +1,9 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
+import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 
+import { ContactActions } from '@/components/contact/ContactActions';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { Colors } from '@/constants/Colors';
@@ -30,8 +33,12 @@ const sections = [
 ];
 
 export default function PrivacyScreen() {
+  const router = useRouter();
   const scheme = useColorScheme() ?? 'light';
   const theme = Colors[scheme];
+  const extra = Constants.expoConfig?.extra ?? {};
+  const supportEmail = typeof extra.expoPublicSupportEmail === 'string' ? extra.expoPublicSupportEmail : '';
+  const supportPhone = typeof extra.expoPublicSupportPhone === 'string' ? extra.expoPublicSupportPhone : '';
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -41,9 +48,21 @@ export default function PrivacyScreen() {
         </ThemedView>
         <View style={[styles.draft, { borderColor: '#b45309', backgroundColor: theme.surfaceMuted }]}>
           <Text style={{ color: theme.text, lineHeight: 21 }}>
-            Draft only. The operator must add its legal name and monitored privacy contact, approve a child-data consent/authorization process and retention schedule, then review and publish the complete notice before release. Do not enter real student data until those safeguards are in place.
+            Draft only. The owner has supplied the operator name and privacy/support email shown below; verify the legal name against CAC records and confirm the mailbox is monitored. Confirm launch jurisdictions, approve child-data consent/authorization and retention arrangements, and obtain legal review before publishing. Do not enter real student data until those safeguards are in place.
           </Text>
         </View>
+        <ThemedView style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <ThemedText type="subtitle">Operator and contact</ThemedText>
+          <Text style={{ color: theme.text, lineHeight: 22 }}>AUSTANGEL NIG.LTD (owner-provided; confirm the exact CAC legal name before publication)</Text>
+          <ContactActions
+            phoneNumber={supportPhone}
+            email={supportEmail}
+            tint={theme.tint}
+            textColor={theme.text}
+            mutedColor={theme.icon}
+          />
+          {!supportPhone ? <Text style={{ color: theme.icon, lineHeight: 20 }}>Support is currently available by email; no support phone is configured.</Text> : null}
+        </ThemedView>
         {sections.map((section) => (
           <ThemedView key={section.title} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <ThemedText type="subtitle">{section.title}</ThemedText>
@@ -51,8 +70,11 @@ export default function PrivacyScreen() {
           </ThemedView>
         ))}
         <Text style={{ color: theme.icon, lineHeight: 21 }}>
-          Privacy and support contacts are not configured. See the full PRIVACY_POLICY.md draft for provider details and release requirements.
+          This notice remains a draft. See the full PRIVACY_POLICY.md draft for provider details and remaining release requirements.
         </Text>
+        <Pressable onPress={() => router.push('/terms')} accessibilityRole="link" style={styles.legalLink}>
+          <Text style={{ color: theme.tint, textDecorationLine: 'underline', fontWeight: '600' }}>Read the terms of service</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -64,4 +86,5 @@ const styles = StyleSheet.create({
   header: { padding: 18, borderRadius: 16, gap: 6 },
   draft: { borderWidth: 1, borderRadius: 12, padding: 14 },
   card: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 8 },
+  legalLink: { alignSelf: 'flex-start', paddingVertical: 8 },
 });

@@ -1,6 +1,6 @@
 # Austangel
 
-A React Native and Expo Router app for school transportation and travel ride bookings. Firebase provides authentication, Firestore, Realtime Database, and callable Cloud Functions. Stripe is used for travel ride payments.
+A React Native and Expo Router app for school transportation and travel ride estimates. Firebase provides authentication, Firestore, Realtime Database, and callable Cloud Functions. Stripe integration is present, but new travel bookings and payments are currently disabled.
 
 ## Current capabilities
 
@@ -8,9 +8,9 @@ A React Native and Expo Router app for school transportation and travel ride boo
 - School drivers start and finish trips, share foreground GPS while a trip is active, and record student boarding and drop-off check-ins.
 - Attendants view the assigned bus roster and record check-ins during an active trip.
 - Admins manage school buses, routes, driver/attendant assignments, and student bus assignments.
-- Travel users can request rides, pay using Stripe PaymentSheet, and follow driver location updates.
+- Travel users can plan pickup/drop-off locations and get fare estimates. New ride bookings and online payments are paused.
 
-Live school GPS is sent while Driver Tools is open and a trip is active. Background tracking, push notifications, account self-deletion, and automatic data-retention cleanup are not implemented. Travel fares use server-side pricing and an estimated straight-line distance factor; this is not a routing or dispatch optimization service.
+Live school GPS is sent while Driver Tools is open and a trip is active. Background tracking, push notifications, and automatic data-retention cleanup are not implemented. Self-service account deletion is available in Settings, but its deployed production flow still needs end-to-end verification. Travel fares use server-side pricing and an estimated straight-line distance factor; this is not a routing or dispatch optimization service.
 
 ## Development setup
 
@@ -29,4 +29,4 @@ Live school GPS is sent while Driver Tools is open and a trip is active. Backgro
 - [Privacy and data retention](PRIVACY_POLICY.md)
 - [Terms of Service](TERMS_OF_SERVICE.md)
 
-The privacy policy and terms are operational drafts, not legal approval. Replace the contact placeholders and obtain review for the regions and age groups where the service will operate before publishing.
+The privacy policy and terms are operational drafts, not legal approval. Verify the owner-provided legal name, confirm the support mailbox and launch jurisdictions, and obtain review for the regions and age groups where the service will operate before publishing.

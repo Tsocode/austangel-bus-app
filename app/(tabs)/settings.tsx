@@ -15,9 +15,10 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { useDistanceUnit } from '@/providers/UnitProvider';
 import { DistanceUnit } from '@/utils/units';
 import { promoteToAdminSecure } from '@/services/adminPromotion';
+import { finishDeletedAccountSession } from '@/services/accountDeletion';
 import { auth, functions } from '@/services/firebase';
 import { httpsCallable } from 'firebase/functions';
-import { EmailAuthProvider, getIdTokenResult, reauthenticateWithCredential, signOut } from 'firebase/auth';
+import { EmailAuthProvider, getIdTokenResult, reauthenticateWithCredential } from 'firebase/auth';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SignOutButton } from '@/components/ui/SignOutButton';
@@ -139,12 +140,13 @@ export default function SettingsScreen() {
       const deleteAccount = httpsCallable(functions, 'deleteMyAccount');
       await deleteAccount();
       setDeletePassword('');
-      await AsyncStorage.multiRemove([
-        `settings:trip-updates:${user.uid}`,
-        `settings:delay-alerts:${user.uid}`,
-        `settings:weekly-summary:${user.uid}`,
-      ]);
-      await signOut(auth);
+      const cleanupFailed = await finishDeletedAccountSession(user.uid);
+      if (cleanupFailed) {
+        Alert.alert(
+          'Account deleted',
+          'Your account was deleted, but this device could not finish cleanup. Restart the app and contact support if needed.'
+        );
+      }
       router.replace('/(auth)/login');
     } catch (error) {
       console.error('Account deletion failed:', error);
@@ -448,6 +450,12 @@ export default function SettingsScreen() {
           accessibilityRole="link"
           style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
           <Text style={{ color: theme.tint, textDecorationLine: 'underline', fontWeight: '600' }}>Read the privacy notice</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => router.push('/terms')}
+          accessibilityRole="link"
+          style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
+          <Text style={{ color: theme.tint, textDecorationLine: 'underline', fontWeight: '600' }}>Read the terms of service</Text>
         </Pressable>
         <View style={[styles.deleteAccountCard, { borderColor: '#b91c1c' }]}>
           <Text style={{ color: '#b91c1c', fontSize: 16, fontWeight: '700' }}>Delete account</Text>

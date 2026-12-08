@@ -1,4 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +12,8 @@ const aqua = '#5bd3c8';
 
 export default function PublicHomePage() {
   const router = useRouter();
+  const extra = Constants.expoConfig?.extra ?? {};
+  const supportEmail = typeof extra.expoPublicSupportEmail === 'string' ? extra.expoPublicSupportEmail : '';
   const { width } = useWindowDimensions();
   const wide = width >= 820;
 
@@ -105,7 +108,14 @@ export default function PublicHomePage() {
             <Pressable accessibilityRole="link" onPress={() => router.push('/privacy')}>
               <Text style={styles.footerLink}>Privacy notice</Text>
             </Pressable>
-            <Text style={styles.footerPending}>Support contact details are being finalized.</Text>
+            <Pressable accessibilityRole="link" onPress={() => router.push('/terms')}>
+              <Text style={styles.footerLink}>Terms of service</Text>
+            </Pressable>
+            {supportEmail ? (
+              <Text style={styles.footerPending}>Support: {supportEmail} (confirm mailbox monitoring before launch)</Text>
+            ) : (
+              <Text style={styles.footerPending}>Support contact is not configured for this build.</Text>
+            )}
           </View>
         </View>
       </ScrollView>

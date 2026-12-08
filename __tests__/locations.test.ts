@@ -14,7 +14,7 @@ jest.mock('@/services/firebase', () => ({
 import { onValue, ref, set } from 'firebase/database';
 
 import { realtimeDb } from '@/services/firebase';
-import { subscribeToLiveLocation, updateLiveLocation } from '@/services/realtime/locations';
+import { subscribeToLiveLocation, subscribeToLiveVehicleSpeed, updateLiveLocation } from '@/services/realtime/locations';
 
 describe('live location service', () => {
   beforeEach(() => {
@@ -34,5 +34,25 @@ describe('live location service', () => {
   it('updates location payload', async () => {
     await updateLiveLocation('bus-2', { latitude: 3, longitude: 4, updatedAt: 2000 });
     expect(set).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ latitude: 3, longitude: 4 }));
+  });
+
+  it('forwards location subscription errors to the caller', () => {
+    const onError = jest.fn();
+    subscribeToLiveLocation('bus-1', jest.fn(), onError);
+    const cancelCallback = jest.mocked(onValue).mock.calls[0][2];
+    const error = new Error('Permission denied');
+    expect(typeof cancelCallback).toBe('function');
+    if (typeof cancelCallback === 'function') cancelCallback(error);
+    expect(onError).toHaveBeenCalledWith(error);
+  });
+
+  it('forwards speed subscription errors to the caller', () => {
+    const onError = jest.fn();
+    subscribeToLiveVehicleSpeed('bus-1', jest.fn(), onError);
+    const cancelCallback = jest.mocked(onValue).mock.calls[0][2];
+    const error = new Error('Permission denied');
+    expect(typeof cancelCallback).toBe('function');
+    if (typeof cancelCallback === 'function') cancelCallback(error);
+    expect(onError).toHaveBeenCalledWith(error);
   });
 });

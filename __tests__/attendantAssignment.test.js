@@ -29,6 +29,7 @@ test('clears the previous bus and trip when an updated assignment cannot be read
   const setLoaded = jest.fn();
   const setError = jest.fn();
   jest.spyOn(React, 'useState')
+    .mockImplementation((initial) => [typeof initial === 'function' ? initial() : initial, jest.fn()])
     .mockReturnValueOnce([{ id: 'old-bus' }, setBus])
     .mockReturnValueOnce([[{ id: 'student', parentId: 'parent', displayName: 'Student' }], setRoster])
     .mockReturnValueOnce([{ id: 'old-trip' }, setActiveTrip])
@@ -39,6 +40,7 @@ test('clears the previous bus and trip when an updated assignment cannot be read
     .mockReturnValueOnce([null, jest.fn()])
     .mockReturnValueOnce([null, setError]);
   jest.spyOn(React, 'useMemo').mockImplementation((create) => create());
+  jest.spyOn(React, 'useRef').mockImplementation((value) => ({ current: value }));
   const effects = [];
   jest.spyOn(React, 'useEffect').mockImplementation((effect) => { effects.push(effect); });
   getBus.mockRejectedValue(new Error('Cannot read assignment'));

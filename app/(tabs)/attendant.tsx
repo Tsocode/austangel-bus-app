@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Button, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -10,6 +10,8 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
 import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
+import { withTimeout } from '@/utils/withTimeout';
+import { subscribeWithTimeout } from '@/utils/subscribeWithTimeout';
 import { getBus, listBusesForSchoolStaff } from '@/services/firestore/buses';
 import {
   BusRosterStudent,
@@ -32,8 +34,15 @@ export default function AttendantScreen() {
   const [loadedAssignment, setLoadedAssignment] = useState<string | null>(null);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [rosterReadyBusId, setRosterReadyBusId] = useState<string | null>(null);
+  const [tripsReadyBusId, setTripsReadyBusId] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const checkinPending = useRef(false);
   const assignmentKey = JSON.stringify([profile?.id, profile?.assignedBusId]);
   const isLoading = loadedAssignment !== assignmentKey;
+  const rosterReady = !!bus?.id && rosterReadyBusId === bus.id;
+  const tripsReady = !!bus?.id && tripsReadyBusId === bus.id;
+  const checkinsReady = !!activeTrip?.id && checkinState?.tripId === activeTrip.id;
 
   useEffect(() => {
     let alive = true;
@@ -44,9 +53,12 @@ export default function AttendantScreen() {
       if (profile?.id) return (await listBusesForSchoolStaff(profile.id))[0] ?? null;
       return null;
     };
-    loadAssignedBus().then((assignedBus) => {
+    withTimeout(loadAssignedBus(), 'Loading the school bus timed out. Check your connection and retry.', 10_000).then((assignedBus) => {
       if (!alive) return;
       setErrorMessage(null);
+      setRosterReadyBusId(null);
+      setTripsReadyBusId(null);
+      setCheckinState(null);
       if (!assignedBus) {
         setBus(null);
         setRoster([]);
@@ -56,16 +68,36 @@ export default function AttendantScreen() {
       setBus(assignedBus);
       setRoster([]);
       setActiveTrip(null);
-      stopRoster = subscribeToBusRoster(assignedBus.id, (students) => {
-        if (alive) setRoster(students);
-      }, (error) => { if (alive) setErrorMessage(error.message); });
-      stopTrips = subscribeToBusTrips(assignedBus.id, (trips) => {
+      stopRoster = subscribeWithTimeout<BusRosterStudent[]>((onValue, onError) => subscribeToBusRoster(assignedBus.id, onValue, onError), (students) => {
+        if (alive) {
+          setRoster(students);
+          setRosterReadyBusId(assignedBus.id);
+        }
+      }, (error) => {
+        if (alive) {
+          setRoster([]);
+          setRosterReadyBusId(null);
+          setErrorMessage(`Could not load this bus roster: ${error.message}`);
+        }
+      }, 'Roster loading timed out. Check your connection and retry.', 15_000);
+      stopTrips = subscribeWithTimeout<Trip[]>((onValue, onError) => subscribeToBusTrips(assignedBus.id, onValue, onError), (trips) => {
         if (!alive) return;
         const current = trips.sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))[0] ?? null;
+        setCheckinState((previous) => previous?.tripId === current?.id ? previous : null);
         setActiveTrip(current);
-      }, (error) => { if (alive) setErrorMessage(error.message); });
+        setTripsReadyBusId(assignedBus.id);
+      }, (error) => {
+        if (alive) {
+          setTripsReadyBusId(null);
+          setActiveTrip(null);
+          setCheckinState(null);
+          setErrorMessage(`Could not load school trips: ${error.message}`);
+        }
+      }, 'Trip status loading timed out. Check your connection and retry.', 15_000);
     }).catch((error: unknown) => {
       if (alive) {
+        stopRoster?.();
+        stopTrips?.();
         setBus(null);
         setRoster([]);
         setActiveTrip(null);
@@ -77,17 +109,22 @@ export default function AttendantScreen() {
       stopRoster?.();
       stopTrips?.();
     };
-  }, [assignmentKey, profile?.id, profile?.assignedBusId]);
+  }, [assignmentKey, profile?.id, profile?.assignedBusId, retryCount]);
 
   useEffect(() => {
     const tripId = activeTrip?.id;
-    if (!tripId) return;
+    if (isLoading || !tripsReady || !tripId) return;
     let active = true;
-    const unsubscribe = subscribeToTripCheckins(tripId, (items) => {
+    const unsubscribe = subscribeWithTimeout<Checkin[]>((onValue, onError) => subscribeToTripCheckins(tripId, onValue, onError), (items) => {
       if (active) setCheckinState({ tripId, items });
-    }, (error) => { if (active) setErrorMessage(error.message); });
+    }, (error) => {
+      if (active) {
+        setCheckinState(null);
+        setErrorMessage(`Could not load trip check-ins: ${error.message}`);
+      }
+    }, 'Check-in loading timed out. Check your connection and retry.', 15_000);
     return () => { active = false; unsubscribe(); };
-  }, [activeTrip?.id]);
+  }, [activeTrip?.id, isLoading, tripsReady, retryCount]);
 
   const latestStatus = useMemo(() => {
     const checkins = checkinState && activeTrip?.id === checkinState.tripId ? checkinState.items : [];
@@ -100,10 +137,12 @@ export default function AttendantScreen() {
   }, [filter, roster]);
 
   const saveCheckin = async (student: BusRosterStudent, type: CheckinType) => {
-    if (!activeTrip || !bus || !profile?.id) {
-      Alert.alert('Trip not active', 'Check-ins can be recorded after the driver starts this bus trip.');
+    if (checkinPending.current) return;
+    if (!activeTrip || !bus || !profile?.id || !rosterReady || !tripsReady || !checkinsReady) {
+      Alert.alert('Check-ins unavailable', 'Wait for the active trip and attendance data, or retry loading.');
       return;
     }
+    checkinPending.current = true;
     try {
       setSavingStudentId(student.id);
       await recordSchoolCheckin(activeTrip.id, bus.id, student, type, profile.id, null, note);
@@ -112,6 +151,7 @@ export default function AttendantScreen() {
       console.error('Attendant check-in failed:', error);
       Alert.alert('Check-in not saved', error instanceof Error ? error.message : 'Check your connection and try again.');
     } finally {
+      checkinPending.current = false;
       setSavingStudentId(null);
     }
   };
@@ -127,9 +167,19 @@ export default function AttendantScreen() {
           <SettingsButton style={styles.toolbar} />
           <Text style={[styles.heading, { color: theme.text }]}>Attendant Check-ins</Text>
           <Text style={[styles.subtitle, { color: theme.icon }]}>
-            {bus ? `${bus.nickname || `Bus ${bus.id.slice(0, 6)}`} · ${activeTrip ? 'Trip active' : 'Waiting for driver'}` : 'An administrator must assign you to a school bus.'}
+            {bus ? `${bus.nickname || `Bus ${bus.id.slice(0, 6)}`} · ${!tripsReady ? 'Trip status unavailable or loading' : activeTrip ? 'Trip active' : 'Waiting for driver'}` : errorMessage ? 'School bus assignment unavailable.' : 'An administrator must assign you to a school bus.'}
           </Text>
-          {errorMessage ? <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text> : null}
+          {errorMessage ? <>
+            <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text>
+            <Button title="Retry school data" onPress={() => {
+              setErrorMessage(null);
+              setLoadedAssignment(null);
+              setCheckinState(null);
+              setRosterReadyBusId(null);
+              setTripsReadyBusId(null);
+              setRetryCount((count) => count + 1);
+            }} color={theme.tint} />
+          </> : null}
 
           {bus ? <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Assigned student roster</Text>
@@ -148,18 +198,20 @@ export default function AttendantScreen() {
               style={[styles.input, { backgroundColor: theme.background, borderColor: theme.border, color: theme.text }]}
               placeholderTextColor={theme.icon}
             />
-            {roster.length === 0 ? <Text style={[styles.empty, { color: theme.icon }]}>No students are assigned to this bus. Their parent account needs to set the child&apos;s defaultBusId.</Text> : null}
+            {!rosterReady ? <Text style={[styles.empty, { color: theme.icon }]}>Student roster is unavailable or still loading.</Text> :
+              roster.length === 0 ? <Text style={[styles.empty, { color: theme.icon }]}>No students are assigned to this bus. Their parent account needs to set the child&apos;s defaultBusId.</Text> : null}
             {filteredRoster.map((student) => {
               const checkin = latestStatus.get(schoolStudentKey(student.parentId, student.id));
-              const statusLabel = !checkin ? 'Expected' : checkin.type === 'boarded' ? 'On bus' : 'Dropped off';
+              const statusLabel = !tripsReady || (activeTrip && !checkinsReady) ? 'Check-ins unavailable or loading' :
+                !checkin ? 'Expected' : checkin.type === 'boarded' ? 'On bus' : 'Dropped off';
               return <View key={`${student.parentId}/${student.id}`} style={[styles.row, { borderBottomColor: theme.border }]}>
                 <View style={styles.studentDetails}>
                   <Text style={[styles.studentName, { color: theme.text }]}>{student.displayName}</Text>
                   <Text style={[styles.studentStatus, { color: theme.icon }]}>{statusLabel}</Text>
                 </View>
                 <View style={styles.actions}>
-                  <Button title={savingStudentId === student.id ? '…' : 'On'} onPress={() => saveCheckin(student, 'boarded')} disabled={!activeTrip || savingStudentId !== null} color="#16a34a" />
-                  <Button title={savingStudentId === student.id ? '…' : 'Off'} onPress={() => saveCheckin(student, 'dropped')} disabled={!activeTrip || savingStudentId !== null} color="#d97706" />
+                  <Button title={savingStudentId === student.id ? '…' : 'On'} onPress={() => saveCheckin(student, 'boarded')} disabled={!activeTrip || !rosterReady || !tripsReady || !checkinsReady || savingStudentId !== null} color="#16a34a" />
+                  <Button title={savingStudentId === student.id ? '…' : 'Off'} onPress={() => saveCheckin(student, 'dropped')} disabled={!activeTrip || !rosterReady || !tripsReady || !checkinsReady || savingStudentId !== null} color="#d97706" />
                 </View>
               </View>;
             })}

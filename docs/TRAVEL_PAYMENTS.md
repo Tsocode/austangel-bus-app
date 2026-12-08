@@ -1,6 +1,6 @@
 # Travel bookings, fares, and Stripe setup
 
-Travel booking creates a trip through the `createTravelBooking` callable. The server calculates the fare from `travelPricing/current`; the app cannot choose or change the charge amount. Drivers see only paid, unassigned requests. Stripe PaymentSheet collects payment details, and the server verifies the PaymentIntent before marking a trip paid.
+**Production status: new travel bookings and payments are currently disabled in both the app and backend.** The owner says payments will be handled outside the app; the separate booking and payment process has not yet been specified. The repository still contains a legacy `createTravelBooking` callable and Stripe PaymentSheet flow. Do not enable them for launch under the current payment direction. The remaining setup below documents the legacy flow for controlled development or historical reconciliation only; when enabled, the server calculates the fare from `travelPricing/current`.
 
 ## Local emulator setup
 
@@ -48,6 +48,9 @@ Travel booking creates a trip through the `createTravelBooking` callable. The se
 ## Current operational limits
 
 - Fares use configurable server-side values, but road distance is an estimate.
+- Fare inputs and pricing must contain finite values; invalid coordinates, times,
+  multipliers, or values that overflow the quote are rejected instead of shown
+  as a valid estimate.
 - Trips are dispatched to any verified travel driver who can accept the open request; geographic matching, driver availability enforcement, and dispatch timeouts are not implemented yet.
 - School bus tracking and travel driver tracking are separate flows. School driver GPS runs in the foreground during an active school trip; travel driver GPS runs in the travel tracking flow. Neither flow is configured as background location tracking.
 - Stripe payment and refunds need credentials and live-device verification before the flow can be called production-ready.
