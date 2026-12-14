@@ -5,7 +5,7 @@ const {
   assertSucceeds,
   assertFails,
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc } = require('firebase/firestore');
+const { deleteField, doc, getDoc, setDoc, updateDoc } = require('firebase/firestore');
 const { ref, get, set } = require('firebase/database');
 
 const projectId = 'demo-austangel-rules';
@@ -15,6 +15,7 @@ const profiles = {
   parent: { role: 'parent', primaryService: 'school', schoolRole: 'parent' },
   driver: { role: 'driver', primaryService: 'school', schoolRole: 'driver', assignedBusId: 'bus-1' },
   attendant: { role: 'attendant', primaryService: 'school', schoolRole: 'attendant', assignedBusId: 'bus-1' },
+  unassignedDriver: { role: 'driver', primaryService: 'school', schoolRole: 'driver' },
   passenger: { role: 'passenger', primaryService: 'travel', travelRole: 'passenger' },
   travelDriver: { role: 'driver', primaryService: 'travel', travelRole: 'driver', verificationStatus: 'verified' },
   adminProfileOnly: { role: 'admin', primaryService: 'school' },
@@ -58,6 +59,11 @@ async function seed() {
       requestedTime: 1, status: 'requested', paymentStatus: 'paid', createdAt: 1, updatedAt: 1,
     });
     await setDoc(doc(db, 'buses', 'bus-1'), { nickname: 'Test bus', driverId: 'driver', assignedAttendants: ['attendant'] });
+    await setDoc(doc(db, 'buses', 'bus-2'), { nickname: 'Other test bus', driverId: 'other-driver' });
+    await setDoc(doc(db, 'trips', 'trip-1'), {
+      busId: 'bus-1', routeId: 'route-1', driverId: 'driver', date: '2026-12-08',
+      shift: 'AM', startTime: 1, status: 'in_progress', createdAt: 1, updatedAt: 1,
+    });
     await setDoc(doc(db, 'drivers', 'travelDriver'), {
       id: 'travelDriver', userId: 'travelDriver', firstName: 'Test', lastName: 'Driver', phoneNumber: '000',
       verificationStatus: 'verified', isAvailable: true, totalTrips: 0, acceptanceRate: 0, rating: 0,
@@ -149,6 +155,49 @@ async function run() {
     }));
     await assertFails(getDoc(doc(driverDb, 'travelTrips/passenger-trip')));
 
+    const travelLocation = doc(travelDriverDb, 'liveLocations/travelDriver');
+    await assertSucceeds(setDoc(travelLocation, {
+      userId: 'travelDriver', tripId: 'passenger-trip', latitude: 1, longitude: 2,
+      timestamp: 100, status: 'on_trip', speed: 5, bearing: 90, accuracy: 10,
+    }, { merge: true }));
+    await assertSucceeds(setDoc(travelLocation, {
+      userId: 'travelDriver', tripId: 'passenger-trip', latitude: 1, longitude: 2,
+      timestamp: 101, status: 'on_trip',
+      speed: deleteField(), bearing: deleteField(), accuracy: deleteField(),
+    }, { merge: true }));
+    const updatedLocation = (await assertSucceeds(getDoc(travelLocation))).data();
+    if ('speed' in updatedLocation || 'bearing' in updatedLocation || 'accuracy' in updatedLocation ||
+        updatedLocation.timestamp !== 101) {
+      throw new Error('Travel GPS sensor fields were not cleared with the new fix');
+    }
+
+    const schoolTrip = {
+      busId: 'bus-1', routeId: 'route-1', driverId: 'driver', date: '2026-12-08',
+      shift: 'AM', startTime: 2, status: 'in_progress', createdAt: 2, updatedAt: 2,
+    };
+    await assertFails(setDoc(doc(driverDb, 'trips/driver-created-trip'), schoolTrip));
+    await assertFails(updateDoc(doc(driverDb, 'trips/trip-1'), {
+      status: 'completed', endTime: 2, updatedAt: 2,
+    }));
+    await assertSucceeds(setDoc(doc(adminDb, 'trips/admin-created-trip'), {
+      ...schoolTrip, driverId: 'driver', createdAt: 3, updatedAt: 3,
+    }));
+
+    const incident = {
+      reportedBy: 'driver', busId: 'bus-1', description: 'Synthetic test incident',
+      type: 'maintenance', createdAt: 2, status: 'open',
+    };
+    await assertSucceeds(setDoc(doc(driverDb, 'incidents/assigned-driver-incident'), incident));
+    await assertSucceeds(setDoc(doc(attendantDb, 'incidents/assigned-attendant-incident'), {
+      ...incident, reportedBy: 'attendant',
+    }));
+    await assertFails(setDoc(doc(env.authenticatedContext('unassignedDriver').firestore(), 'incidents/unassigned-driver-incident'), {
+      ...incident, reportedBy: 'unassignedDriver',
+    }));
+    await assertFails(setDoc(doc(driverDb, 'incidents/other-bus-incident'), { ...incident, busId: 'bus-2' }));
+    await assertFails(setDoc(doc(parentDb, 'incidents/parent-incident'), { ...incident, reportedBy: 'parent' }));
+    await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'incidents/anonymous-incident'), incident));
+
     await env.withSecurityRulesDisabled(async (context) => {
       await set(ref(context.database(), '/busAssignments/bus-1'), { driverId: 'driver' });
       await set(ref(context.database(), '/userBusAccess/parent/buses/bus-1'), true);
@@ -171,7 +220,7 @@ async function run() {
       latitude: 1, longitude: 2, updatedAt: 3, speed: 45,
     }));
 
-    console.log('Firebase rule checks passed: service preference switching for all seeded roles, legacy profile preservation, immutable role scope, owner-only preference writes, parent ownership, assigned school staff, assignment restrictions, server-issued admin claim, passenger trip isolation, verified driver availability, server-only booking creation, and driver/admin-only school speed access.');
+    console.log('Firebase rule checks passed: service preference switching for all seeded roles, legacy profile preservation, immutable role scope, owner-only preference writes, parent ownership, assigned school staff, assigned-bus incident creation, assignment restrictions, server-issued admin claim, passenger trip isolation, verified driver availability, server-only booking creation, and driver/admin-only school speed access.');
   } finally {
     await env.cleanup();
   }

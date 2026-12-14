@@ -4,6 +4,7 @@ const { Alert } = require('react-native');
 const { useAuthContext } = require('../providers/AuthProvider');
 const { getBus, listBusesForSchoolStaff } = require('../services/firestore/buses');
 const { finishSchoolTrip, recordSchoolCheckin, startSchoolTrip, subscribeToBusRoster, subscribeToBusTrips, subscribeToTripCheckins } = require('../services/firestore/school');
+const { MULTIPLE_ACTIVE_SCHOOL_TRIPS } = require('../utils/schoolTrips');
 const DriverScreen = require('../app/(tabs)/driver-tools').default;
 const AttendantScreen = require('../app/(tabs)/attendant').default;
 
@@ -31,11 +32,11 @@ const trip = { id: 'trip-1', status: 'in_progress' };
 const student = { id: 'child', parentId: 'parent', displayName: 'Student' };
 const validPosition = () => ({ coords: { latitude: 6.5, longitude: 3.3 }, timestamp: Date.now() });
 const roles = [
-  { role: 'driver', screen: DriverScreen, loadedIndex: 7, errorIndex: 10, rosterIndex: 11, tripsIndex: 12, retryIndex: 13 },
-  { role: 'attendant', screen: AttendantScreen, loadedIndex: 6, errorIndex: 8, rosterIndex: 9, tripsIndex: 10, retryIndex: 11 },
+  { role: 'driver', screen: DriverScreen, loadedIndex: 7, errorIndex: 10, rosterIndex: 11, tripsIndex: 12, retryIndex: 13, conflictIndex: 17 },
+  { role: 'attendant', screen: AttendantScreen, loadedIndex: 6, errorIndex: 8, rosterIndex: 9, tripsIndex: 10, retryIndex: 11, conflictIndex: 12 },
 ];
 
-function setup(config, { rosterReady = true, tripsReady = true, checkinsReady = true, error = null, currentTrip = trip, assignedBus = bus, gpsNeedsRetry = false, previousLocation = null } = {}) {
+function setup(config, { rosterReady = true, tripsReady = true, checkinsReady = true, error = null, conflict = false, currentTrip = trip, assignedBus = bus, gpsNeedsRetry = false, previousLocation = null } = {}) {
   const setters = [];
   const effects = [];
   let index = 0;
@@ -55,6 +56,7 @@ function setup(config, { rosterReady = true, tripsReady = true, checkinsReady = 
     if (stateIndex === config.errorIndex) value = error;
     if (stateIndex === config.rosterIndex) value = rosterReady ? bus.id : null;
     if (stateIndex === config.tripsIndex) value = tripsReady ? bus.id : null;
+    if (stateIndex === config.conflictIndex) value = conflict;
     if (config.role === 'driver' && stateIndex === 15) value = gpsNeedsRetry;
     const setter = jest.fn();
     setters[stateIndex] = setter;
@@ -75,6 +77,16 @@ function findByTitle(element, title) {
   if (element.props?.title === title) return element;
   for (const child of React.Children.toArray(element.props?.children)) {
     const match = findByTitle(child, title);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+function findAlert(element) {
+  if (!element || typeof element !== 'object') return undefined;
+  if (element.props?.accessibilityRole === 'alert') return element;
+  for (const child of React.Children.toArray(element.props?.children)) {
+    const match = findAlert(child);
     if (match) return match;
   }
   return undefined;
@@ -205,6 +217,32 @@ test.each(roles)('$role clears roster and trip state after listener errors', asy
   cleanup();
 });
 
+test.each(roles)('$role pauses on conflicting active trips and recovers when resolved', async (config) => {
+  const { setters, effects } = setup(config);
+  const cleanup = effects[0]();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const onTrips = subscribeToBusTrips.mock.calls[0][1];
+  onTrips([trip, { ...trip, id: 'trip-2' }]);
+  expect(setters[2]).toHaveBeenLastCalledWith(null);
+  expect(setters[3]).toHaveBeenLastCalledWith(null);
+  expect(setters[config.tripsIndex]).toHaveBeenLastCalledWith(null);
+  expect(setters[config.conflictIndex]).toHaveBeenLastCalledWith(true);
+  if (config.role === 'driver') {
+    expect(setters[6]).toHaveBeenLastCalledWith('Waiting for trip status before sharing GPS.');
+  }
+
+  onTrips([trip]);
+  expect(setters[2]).toHaveBeenLastCalledWith(trip);
+  expect(setters[config.tripsIndex]).toHaveBeenLastCalledWith(bus.id);
+  expect(setters[config.conflictIndex]).toHaveBeenLastCalledWith(false);
+  cleanup();
+});
+
+test.each(roles)('$role displays both a trip conflict and another loading error', (config) => {
+  const { screen } = setup(config, { tripsReady: false, conflict: true, error: 'Roster loading failed.' });
+  expect(findAlert(screen).props.children).toBe(`Roster loading failed. ${MULTIPLE_ACTIVE_SCHOOL_TRIPS}`);
+});
+
 test.each(roles)('$role clears stale attendance when its listener fails', (config) => {
   const { setters, effects } = setup(config);
   const cleanup = effects[1]();
@@ -278,6 +316,12 @@ test.each(roles)('$role accepts a fresh attendance snapshot after recovery', (co
 
 test.each(roles)('$role cannot record attendance until subscriptions are ready', (config) => {
   const { screen } = setup(config, { checkinsReady: false });
+  expect(findByTitle(screen, 'On').props.disabled).toBe(true);
+  expect(findByTitle(screen, 'Off').props.disabled).toBe(true);
+});
+
+test.each(roles)('$role cannot record attendance while trip status is unavailable', (config) => {
+  const { screen } = setup(config, { tripsReady: false });
   expect(findByTitle(screen, 'On').props.disabled).toBe(true);
   expect(findByTitle(screen, 'Off').props.disabled).toBe(true);
 });

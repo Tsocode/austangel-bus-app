@@ -1,0 +1,27 @@
+{
+  "planHash": "0f3cbdb78711d136c53ffd621d3cf2dc728602344c5865daa5cdca745a3f575f",
+  "phase": "baseline",
+  "recordedAtUtc": "2026-12-05T20:59:07.9271225Z",
+  "retryCount": 0,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": false,
+    "setupDurationMs": 8709,
+    "setupFailureOutput": "setup step 0 \u0027npm\u0027 failed (exit=1, timedOut=False)\r\nnpm error code EUSAGE\r\nnpm error\r\nnpm error \u0060npm ci\u0060 can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync. Please update your lock file with \u0060npm install\u0060 before continuing.\r\nnpm error\r\nnpm error Missing: @react-native/jest-preset@0.88.1 from lock file\r\nnpm error Missing: @jest/create-cache-key-function@29.7.0 from lock file\r\nnpm error Missing: babel-jest@29.7.0 from lock file\r\nnpm error Missing: jest-environment-node@29.7.0 from lock file\r\nnpm error Missing: @jest/transform@29.7.0 from lock file\r\nnpm error Missing: babel-plugin-istanbul@6.1.1 from lock file\r\nnpm error Missing: babel-preset-jest@29.6.3 from lock file\r\nnpm error Missing: jest-haste-map@29.7.0 from lock file\r\nnpm error Missing: jest-regex-util@29.6.3 from lock file\r\nnpm error Missing: write-file-atomic@4.0.2 from lock file\r\nnpm error Missing: istanbul-lib-instrument@5.2.1 from lock file\r\nnpm error Missing: babel-plugin-jest-hoist@29.6.3 from lock file\r\nnpm error Missing: @jest/environment@29.7.0 from lock file\r\nnpm error Missing: @jest/fake-timers@29.7.0 from lock file\r\nnpm error Missing: jest-mock@29.7.0 from lock file\r\nnpm error Missing: @sinonjs/fake-timers@10.3.0 from lock file\r\nnpm error Missing: jest-message-util@29.7.0 from lock file\r\nnpm error Missing: @types/graceful-fs@4.1.9 from lock file\r\nnpm error Missing: @react-native/metro-config@0.88.1 from lock file\r\nnpm error Missing: @react-native/metro-babel-transformer@0.88.1 from lock file\r\nnpm error Missing: @react-native/babel-preset@0.88.1 from lock file\r\nnpm error Missing: flow-parser@0.327.0 from lock file\r\nnpm error Missing: @babel/plugin-transform-react-jsx-self@7.29.7 from lock file\r\nnpm error Missing: @babel/plugin-transform-react-jsx-source@7.29.7 from lock file\r\nnpm error Missing: @babel/plugin-transform-regenerator@7.29.17 from lock file\r\nnpm error Missing: flow-parser@0.327.0 from lock file\r\nnpm error Invalid: lock file\u0027s @babel/helper-plugin-utils@7.29.7 does not satisfy @babel/helper-plugin-utils@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/traverse@7.29.15 does not satisfy @babel/traverse@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/code-frame@7.29.7 does not satisfy @babel/code-frame@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/generator@7.29.15 does not satisfy @babel/generator@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/helper-globals@7.29.7 does not satisfy @babel/helper-globals@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/parser@7.29.15 does not satisfy @babel/parser@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/template@7.29.7 does not satisfy @babel/template@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/types@7.29.15 does not satisfy @babel/types@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/helper-validator-identifier@7.29.7 does not satisfy @babel/helper-validator-identifier@7.29.17\r\nnpm error Invalid: lock file\u0027s @babel/helper-string-parser@7.29.15 does not satisfy @babel/helper-string-parser@7.29.17\r\nnpm error Missing: signal-exit@3.0.7 from lock file\r\nnpm error Missing: flow-estree@0.327.0 from lock file\r\nnpm error Missing: flow-estree@0.327.0 from lock file\r\nnpm error\r\nnpm error Clean install a project\r\nnpm error\r\nnpm error Usage:\r\nnpm error npm ci\r\nnpm error\r\nnpm error Options:\r\nnpm error [--install-strategy \u003Choisted|nested|shallow|linked\u003E] [--legacy-bundling]\r\nnpm error [--global-style] [--omit \u003Cdev|optional|peer\u003E [--omit \u003Cdev|optional|peer\u003E ...]]\r\nnpm error [--include \u003Cprod|dev|optional|peer\u003E [--include \u003Cprod|dev|optional|peer\u003E ...]]\r\nnpm error [--strict-peer-deps] [--foreground-scripts] [--ignore-scripts]\r\nnpm error [--allow-directory \u003Call|none|root\u003E] [--allow-file \u003Call|none|root\u003E]\r\nnpm error [--allow-git \u003Call|none|root\u003E] [--allow-remote \u003Call|none|root\u003E]\r\nnpm error [--allow-scripts \u003Cpackage-list\u003E [--allow-scripts \u003Cpackage-list\u003E ...]]\r\nnpm error [--strict-allow-scripts] [--dangerously-allow-all-scripts] [--no-audit]\r\nnpm error [--no-bin-links] [--no-fund] [--dry-run]\r\nnpm error [-w|--workspace \u003Cworkspace-name\u003E [-w|--workspace \u003Cworkspace-name\u003E ...]]\r\nnpm error [--workspaces] [--include-workspace-root] [-\n\u2026[truncated]",
+    "assertions": [],
+    "executions": [
+      {
+        "source": "setup[0]",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "ci"
+        ],
+        "cwd": "C:\\Users\\hp\\austangel-bus-app",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

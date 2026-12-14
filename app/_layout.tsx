@@ -79,7 +79,7 @@ function RootNavigation() {
       return;
     }
 
-    // Privacy and terms are public disclosures. Keep them open for both signed-out
+    // Public disclosures remain open for both signed-out
     // visitors and signed-in users rather than redirecting to a service dashboard.
     if (isPublicLegalRoute(routeSegments)) return;
 
@@ -98,7 +98,11 @@ function RootNavigation() {
     }
   }, [status, primaryService, segments, router]);
 
-  if (status === 'loading') {
+  const isPublicPage = isPublicUnauthenticatedRoute(
+    segments as string[],
+    Platform.OS === 'web' ? 'web' : 'native'
+  );
+  if (status === 'loading' && !isPublicPage) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors[colorScheme].background }}>
         <ActivityIndicator />
@@ -106,7 +110,7 @@ function RootNavigation() {
     );
   }
 
-  if (status === 'profile-error') {
+  if (status === 'profile-error' && !isPublicPage) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16, backgroundColor: Colors[colorScheme].background }}>
         <Text accessibilityRole="alert" style={{ color: Colors[colorScheme].text, textAlign: 'center' }}>
@@ -129,6 +133,7 @@ function RootNavigation() {
       <Stack.Screen name="(travel)" />
       <Stack.Screen name="privacy" />
       <Stack.Screen name="terms" />
+      <Stack.Screen name="delete-account" />
       <Stack.Screen name="+not-found" />
     </Stack>
   );

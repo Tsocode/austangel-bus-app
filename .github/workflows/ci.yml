@@ -1,0 +1,76 @@
+name: Validate app
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Tests, rules, and builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - name: Set up Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Install Cloud Functions dependencies
+        run: npm ci --prefix functions
+
+      - name: Audit app production dependencies
+        run: npm audit --omit=dev
+
+      - name: Audit Cloud Functions production dependencies
+        run: npm --prefix functions audit --omit=dev
+
+      - name: Run Jest tests
+        run: npm test -- --runInBand
+
+      - name: Check TypeScript
+        run: npx tsc --noEmit
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Build Cloud Functions
+        run: npm run build --prefix functions
+
+      - name: Export web app
+        run: npm run build:web
+
+      - name: Check public deletion guidance
+        run: node scripts/check-public-web-export.cjs
+
+      - name: Bundle iOS JavaScript
+        run: npx expo export --platform ios --output-dir .expo/ios-export
+
+      - name: Test Firestore and Realtime Database rules in emulators
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --project demo-austangel-rules --only firestore,database "node scripts/test-firestore-rules.cjs"
+
+      - name: Test school trip callables against Firebase emulators
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --project demo-austangel-trip-test --only auth,functions,firestore,database "node scripts/test-school-trip-functions.cjs"

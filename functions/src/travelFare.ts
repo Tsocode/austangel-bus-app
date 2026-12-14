@@ -1,6 +1,14 @@
-import { HttpsError } from 'firebase-functions/v2/https';
-
 type Coordinate = { latitude: number; longitude: number; address: string; name?: string };
+export type TravelFareErrorCode = 'invalid-argument' | 'failed-precondition';
+
+/** Domain error kept independent of Firebase so fare validation remains unit-testable. */
+export class TravelFareError extends Error {
+  constructor(readonly code: TravelFareErrorCode, message: string) {
+    super(message);
+    this.name = 'TravelFareError';
+  }
+}
+
 export type TravelBookingInput = {
   pickupLocation: Coordinate;
   dropoffLocation: Coordinate;
@@ -12,7 +20,7 @@ export type TravelBookingInput = {
 
 function parseCoordinate(value: unknown, label: string): Coordinate {
   if (!value || typeof value !== 'object') {
-    throw new HttpsError('invalid-argument', `${label} location is required.`);
+    throw new TravelFareError('invalid-argument', `${label} location is required.`);
   }
   const location = value as Record<string, unknown>;
   if (typeof location.latitude !== 'number' || !Number.isFinite(location.latitude) ||
@@ -20,7 +28,7 @@ function parseCoordinate(value: unknown, label: string): Coordinate {
       typeof location.longitude !== 'number' || !Number.isFinite(location.longitude) ||
       location.longitude < -180 || location.longitude > 180 ||
       typeof location.address !== 'string' || location.address.trim().length < 3 || location.address.length > 300) {
-    throw new HttpsError('invalid-argument', `${label} location is invalid.`);
+    throw new TravelFareError('invalid-argument', `${label} location is invalid.`);
   }
   return {
     latitude: location.latitude,
@@ -32,26 +40,26 @@ function parseCoordinate(value: unknown, label: string): Coordinate {
 
 export function parseBookingInput(value: unknown): TravelBookingInput {
   if (!value || typeof value !== 'object') {
-    throw new HttpsError('invalid-argument', 'Booking details are required.');
+    throw new TravelFareError('invalid-argument', 'Booking details are required.');
   }
   const input = value as Record<string, unknown>;
   const pickupLocation = parseCoordinate(input.pickupLocation, 'Pickup');
   const dropoffLocation = parseCoordinate(input.dropoffLocation, 'Dropoff');
   if (!Number.isInteger(input.passengers) || (input.passengers as number) < 1 || (input.passengers as number) > 8) {
-    throw new HttpsError('invalid-argument', 'Passenger count must be between 1 and 8.');
+    throw new TravelFareError('invalid-argument', 'Passenger count must be between 1 and 8.');
   }
   if (input.serviceClass !== undefined && (typeof input.serviceClass !== 'string' ||
       !['standard', 'comfort', 'premium'].includes(input.serviceClass))) {
-    throw new HttpsError('invalid-argument', 'The legacy fare class is invalid.');
+    throw new TravelFareError('invalid-argument', 'The legacy fare class is invalid.');
   }
   const vehicleModel = input.vehicleModel ?? 'no_preference';
   if (typeof vehicleModel !== 'string' ||
       !['no_preference', 'toyota_land_cruiser_prado_2015', 'toyota_land_cruiser_2019'].includes(vehicleModel)) {
-    throw new HttpsError('invalid-argument', 'Select a valid car model preference.');
+    throw new TravelFareError('invalid-argument', 'Select a valid car model preference.');
   }
   if (typeof input.scheduledTime !== 'number' || !Number.isFinite(input.scheduledTime) ||
       input.scheduledTime < Date.now() - 60_000) {
-    throw new HttpsError('invalid-argument', 'Select a valid pickup time.');
+    throw new TravelFareError('invalid-argument', 'Select a valid pickup time.');
   }
   return {
     pickupLocation,
@@ -76,7 +84,7 @@ export function calculateTravelFare(input: TravelBookingInput, pricing: Record<s
       baseFareCents < 0 || perKmCents < 0 || minimumFareCents < 0 || roadDistanceFactor < 1 ||
       typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier <= 0 ||
       !/^[a-z]{3}$/.test(currency)) {
-    throw new HttpsError('failed-precondition', 'Travel pricing configuration is invalid.');
+    throw new TravelFareError('failed-precondition', 'Travel pricing configuration is invalid.');
   }
 
   const radians = (degrees: number) => degrees * Math.PI / 180;
@@ -92,7 +100,7 @@ export function calculateTravelFare(input: TravelBookingInput, pricing: Record<s
   const amountCents = Math.max(1, Math.round(baseAmount * multiplier));
   const roundedRoadKm = Math.round(estimatedRoadKm * 100) / 100;
   if (!Number.isFinite(roundedRoadKm) || !Number.isSafeInteger(amountCents)) {
-    throw new HttpsError('failed-precondition', 'Travel pricing configuration is invalid.');
+    throw new TravelFareError('failed-precondition', 'Travel pricing configuration is invalid.');
   }
   return {
     amountCents,

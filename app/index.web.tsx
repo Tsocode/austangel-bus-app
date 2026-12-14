@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
-import { useRouter } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -111,6 +111,7 @@ export default function PublicHomePage() {
             <Pressable accessibilityRole="link" onPress={() => router.push('/terms')}>
               <Text style={styles.footerLink}>Terms of service</Text>
             </Pressable>
+            <Link href="/delete-account" style={styles.footerLink}>Account deletion</Link>
             {supportEmail ? (
               <Text style={styles.footerPending}>Support: {supportEmail} (confirm mailbox monitoring before launch)</Text>
             ) : (

@@ -460,9 +460,9 @@ export default function SettingsScreen() {
         <View style={[styles.deleteAccountCard, { borderColor: '#b91c1c' }]}>
           <Text style={{ color: '#b91c1c', fontSize: 16, fontWeight: '700' }}>Delete account</Text>
           <Text style={{ color: palette.textMuted, lineHeight: 20 }}>
-            Permanently deletes your sign-in and account profile, saved pickup, child roster entries, account-linked check-ins, driver profile, and this device’s account-specific notification settings. Completed passenger booking records are deleted. Some payment-provider records may remain under the provider’s retention requirements. Active trips must be finished or cancelled first. This cannot be undone.
+            Permanently deletes your sign-in and account profile, saved pickup, child roster entries, driver profile, and this device’s account-specific notification settings. Completed passenger booking records are deleted. Check-in events may remain after identifying details, coordinates, and notes are removed; some trip or payment-provider records may also remain. Active trips must be finished or cancelled first. This cannot be undone.
           </Text>
-          {profile?.role === 'admin' && (
+          {isProfileAdmin && (
             <Text style={{ color: '#b91c1c', lineHeight: 20 }}>
               Administrator accounts must have access transferred before deletion. Contact the service owner to arrange that safely.
             </Text>

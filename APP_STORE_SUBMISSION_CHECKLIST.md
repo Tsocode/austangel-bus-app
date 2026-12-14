@@ -1,14 +1,14 @@
 # Store release readiness checklist
 
-This checklist was updated on December 6, 2026; it is not an exhaustive audit. Items are not marked complete based only on source files or successful compilation.
+This checklist was updated on December 10, 2026; it is not an exhaustive audit. Items are not marked complete based only on source files or successful compilation.
 
 ## Product verification
 
-- [ ] Follow the [iPhone holistic test runbook](docs/IPHONE_HOLISTIC_TEST_RUNBOOK.md) with disposable role accounts; capture screenshots only at its evidence checkpoints and record each result as pass, fail, or blocked.
+- [ ] Follow the [iPhone holistic test runbook](docs/IPHONE_HOLISTIC_TEST_RUNBOOK.md) with disposable role accounts; capture screenshots only at its evidence checkpoints and record each result as pass, fail, or blocked. The owner reports Travel sign-in, saved pickup selection, booking-form navigation, school-trip start/finish, and live tracking working on the current iPhone development app; these do not cover the full role, permission, offline, or signed-build matrix (see `docs/TEST_REPORT.md`).
 - [ ] Run account creation, sign-in, role-specific navigation, and sign-out on iOS and Android builds.
 - [ ] Verify school bus assignment, foreground GPS, live map updates, roster visibility, check-in writes, and speed visibility with separate parent/driver/attendant/admin accounts. School speed now uses a driver/admin-only Realtime Database path; verify parent and attendant screens do not show it after refreshing the app.
 - [ ] Confirm how off-app travel booking, payment, and customer support will work; verify fare display and any supported driver tracking on physical devices. New in-app ride requests remain disabled.
-- [ ] Confirm app behavior on denied/revoked location permission, unavailable GPS, offline network, and stale bus positions.
+- [ ] Confirm app behavior on denied/revoked location permission, unavailable GPS, offline network, and stale bus positions. The owner reports that the iPhone permission-denial path worked; re-enable/recovery and the other device/network cases remain to be checked.
 - [ ] Resolve all release-blocking errors and document supported devices/OS versions.
 
 ## Firebase and credentials
@@ -21,9 +21,10 @@ This checklist was updated on December 6, 2026; it is not an exhaustive audit. I
 
 ## Privacy, legal, and payments
 
-- [ ] Verify the owner-provided operator name against CAC records, confirm the privacy/support mailbox is monitored, confirm launch jurisdictions, and publish the reviewed privacy notice and terms. The owner has identified Nigeria, the United States, and the United Kingdom as provisional markets; wider distribution is not yet confirmed. The documents remain drafts: child-data consent/authorization, retention periods, and legal review are outstanding. Do not use real student data until the operator and school establish the required safeguards.
-- [ ] Verify in-app account deletion, including associated personal data and legally required retention; `deleteMyAccount` is deployed and the source includes password reauthentication, active-trip safeguards, profile/location deletion, assignment cleanup, and de-identification of retained check-in events. Test the deployed flow using a dedicated test account before store submission; see Apple's
+- [ ] Verify the owner-provided operator name and registered address against CAC records, confirm the privacy/support mailbox is monitored, confirm actual storefront countries, and publish the reviewed privacy notice and terms. The owner says the operator is based in Nigeria and plans Nigeria and United States storefront availability. The documents remain drafts: child-data authority/consent, retention periods, international-transfer assessment, and legal review are outstanding. Do not use real student data until the operator and school establish the required safeguards.
+- [ ] Verify in-app account deletion, including associated personal data and legally required retention; the owner reports the deletion flow worked on iPhone. `deleteMyAccount` includes password reauthentication, active-trip safeguards, profile/location deletion, assignment cleanup, and de-identification of retained check-in events. The custom-admin-claim guard is emulator-tested and deployed; retention/legal review and store-build verification remain. See Apple's
   [account deletion guidance](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion).
+- [ ] Confirm and operate a secure process for deletion requests outside the app, monitor the support mailbox, confirm retention and backup timelines, and publish the draft `/delete-account` guidance. Local web export renders the guidance and public links, including while authentication loads or a profile fails to load. The page is not evidence that manual requests are being fulfilled or that Google Play's requirement is met.
 - [ ] Define and implement data access/correction, child-data consent, retention, and backup deletion processes. De-identified attendance/trip retention and Firebase backup timelines still need owner/provider confirmation.
 - [ ] Set and publish ride fares, cancellation/refund policy, taxes/fees, and customer support process; verify implementation matches the published terms.
 - [ ] Complete platform privacy labels/data safety forms and applicable child/school privacy review.
@@ -60,22 +61,27 @@ This checklist was updated on December 6, 2026; it is not an exhaustive audit. I
 - Online travel booking and payments remain paused. The owner says payments
   will be handled outside the app; the off-app booking workflow is not yet
   specified, and the legacy Stripe flow has not been removed or reconciled.
+- The local travel monitor now hides old, invalid, or mismatched-trip vehicle
+  locations and uses the GPS fix time rather than the write time. Test existing
+  trips on real devices, including network loss and reconnection. These client
+  safeguards do not prevent competing devices or previously queued writes
+  from overwriting newer locations, and they are not yet in a release build.
+  Jest and local Firebase rule-emulator checks cover the new GPS behavior and
+  clearing outdated optional sensor fields.
 - Expo account/project access is confirmed, but there are no iOS EAS builds or
   iOS signing credentials. TestFlight therefore has not been set up.
 - The checked-in Android release configuration no longer explicitly uses the
   debug signing key. EAS-managed Android signing and a production AAB are now
   verified. Physical Android installation/testing and Google Play submission
   remain outstanding.
-- The latest full Jest suite passes (28 suites, 153 tests), root TypeScript
-  checking passes, Functions compile, and web export produces 42 static routes.
-  Expo Doctor passes 19/20 checks; its remaining warning concerns checked-in
-  native folders and app-config sync. Lint has
-  no errors (7 native dynamic-import warnings). A non-breaking npm audit fix
-  removed the critical Windows `cross-spawn` finding, but the production
-  dependency audit run on December 5, 2026 reports eight findings (four high,
-  four moderate), including high-severity `@grpc/grpc-js` advisories in Firebase's
-  dependency tree. Do not force a breaking downgrade; schedule compatible
-  dependency upgrades and re-run the release checks.
+- Local verification on December 9 passes 30 Jest suites / 181 tests, root
+  TypeScript, Functions compilation, and web export with 43 static routes.
+  Lint has no errors (seven native dynamic-import warnings). Production
+  dependency audits report zero known vulnerabilities for the root and
+  Functions production trees. The full root development-tool audit still
+  reports 20 moderate findings; the suggested automatic Jest fix would change
+  major versions and has not been applied. These local results do not verify
+  production or physical-device behavior.
 - On December 6, standalone runtime validation completed a fresh root `npm ci`
   and passed all five assertions: TypeScript, 62/62 Jest tests, Functions build,
   web export, and the `/privacy` HTTP probe. The missing React Native Jest and
@@ -84,11 +90,15 @@ This checklist was updated on December 6, 2026; it is not an exhaustive audit. I
   subsequent clean setup and all assertions passed. Expo also exported Android
   and iOS JavaScript bundles. These checks do not replace signed `.aab`/`.ipa`
   builds, real-device testing, or store review.
-- Functions dependency audit updates removed the reported high-severity
-  `websocket-driver` issue. The December 5, 2026 production audit reports seven
-  moderate findings in the Functions dependency tree, including `uuid` below
-  11.1.1; the suggested automatic fix requires a breaking Firebase Admin SDK
-  upgrade.
+- The current Functions production dependency audit reports zero known
+  vulnerabilities. Re-run the full audit when updating Functions development
+  dependencies; do not force incompatible Firebase SDK changes to silence
+  development-tool advisories.
+- The Firebase account-deletion callable now has local emulator coverage for
+  recent reauthentication, admin protection, active-trip blocking, Auth/profile
+  removal, cleanup of shared parent references, deletion of completed passenger
+  bookings, and de-identification of retained attendance events. Production
+  end-to-end behavior still needs testing with a disposable account.
 - Personal trip sharing and SOS alerts are unavailable; they must not be
   advertised until recipients, delivery, and failure handling are implemented
   and verified. Existing location records from older app versions remain.
@@ -104,11 +114,23 @@ This checklist was updated on December 6, 2026; it is not an exhaustive audit. I
   rejects stale or invalid fixes; stalled permission, location, and watch
   requests time out with a retry. A stopped GPS watch or expired fix no longer
   remains marked active. Check-ins use only recent coordinates from the current
-  trip. Verify these behaviors during real network loss and recovery.
+  trip. Invalid headings are omitted and speeds outside the database's
+  0-300 km/h range are cleared instead of blocking valid position updates.
+  Delayed older fixes are ignored while the current fix remains fresh; this
+  does not prevent competing writes from different devices.
+  If no recent GPS write is confirmed for 15 seconds while fixes continue,
+  a warning appears and clears after the current write is confirmed.
+  Timed-out writes cannot be cancelled by this client and may still be queued
+  by Firebase; this does not implement offline queue management.
+  Verify these behaviors during real network loss and recovery.
 - Driver trip controls and both staff check-in screens suppress repeated taps
-  while a write is pending. This is not a server-side uniqueness guarantee:
-  simultaneous starts from different devices or a stale trip snapshot can
-  still create duplicate trips and need a server-enforced solution.
+  while a write is pending. A server-side school-trip lock is implemented in
+  source and its callables have since been deployed; production still needs a
+  compatible app release and the matching Firestore rules rollout.
+- Driver and attendant screens now pause trip actions, check-ins, and driver
+  GPS if more than one active trip is returned for the bus, and recover when
+  the conflict is resolved. This does not automatically repair conflicting
+  records or protect older app releases; administrators must resolve them.
 - Driver and attendant screens report school roster, trip, and check-in listener
   failures or initial-snapshot timeouts and provide a retry; assignment reads
   also time out rather than loading indefinitely. Actions remain disabled until
@@ -116,11 +138,12 @@ This checklist was updated on December 6, 2026; it is not an exhaustive audit. I
   proof of current server state. Retrying reloads the feeds and pauses driver
   GPS until trip status is available again; verify this on real devices.
 - School speed now uses a separately permissioned Realtime Database path. The production rules are deployed; source needs a fresh app session and role-by-role iPhone verification. Driver app startup removes any legacy embedded speed field from the shared location record.
-- Self-service deletion is deployed but not yet verified end-to-end in production.
-  The current client reports successful deletion separately from any subsequent
-  local cleanup failure; this change still needs a release build and device test.
-  Automatic data-retention cleanup remains unconfigured.
-- The privacy/terms drafts and in-app notice still require service-owner and legal review. The owner supplied an operator name and privacy/support email; verify the exact CAC name and mailbox monitoring. No support phone is configured. Child-data consent/authorization capture and automated retention cleanup are not implemented; store disclosure forms and a public policy URL remain incomplete. Do not use real student data until the operator and school have established the required safeguards.
+- The owner reports the in-app deletion flow succeeded on iPhone. Automated
+  emulator tests also cover reauthentication, deletion, and cleanup. The new
+  custom-admin-claim guard is local and still needs a Functions deployment and
+  release-build verification. Automatic data-retention cleanup remains
+  unconfigured.
+- The privacy/terms drafts and in-app notice still require service-owner and legal review. The owner identifies Austangel Nig Ltd and Nigeria as the operator/base, with Nigeria and United States storefronts planned. Verify the exact CAC name/address and mailbox monitoring. No support phone is configured. Child-data authority/consent capture, transfer assessment, and automated retention cleanup are not implemented; store disclosure forms and a public policy URL remain incomplete. Do not use real student data until the operator and school have established the required safeguards.
 - Real-device testing and production deployment verification are outstanding.
 
 ## Local verification update — December 7, 2026
@@ -163,3 +186,123 @@ This checklist was updated on December 6, 2026; it is not an exhaustive audit. I
   without leaving the booking flow. Verify that the support mailbox is monitored
   before launch; the off-app booking process and final support policy remain
   owner decisions.
+
+## Engineering verification update - December 8, 2026
+
+- Clean installs from the root and Functions lockfiles passed. The local
+  workstation is running Node 26; Cloud Functions target Node 24, and the new
+  GitHub Actions workflow pins Node 24 for repeatable verification.
+- Firebase Admin was upgraded to 14.5.1. The unused `firebase-functions-test`
+  package was removed because this repository had no tests importing it and its
+  declared Admin SDK peer range excluded v14. A clean Functions production
+  dependency audit reports zero vulnerabilities. This source dependency change
+  affects deployed Functions only after a separately approved deployment.
+- Root dependency overrides select patched `@grpc/grpc-js` 1.14.7 and
+  `minimatch` 11.0.11 only under Expo's fingerprint tool. Clean root production
+  dependency audit reports zero vulnerabilities. Development tooling still has
+  moderate audit findings; npm's forced fix proposes incompatible Expo/Jest
+  downgrades and was not used.
+- The travel fare validation module no longer imports Firebase Functions at
+  runtime. It throws typed domain errors, which callable handlers convert to
+  Firebase `HttpsError`s. This preserves client-facing error codes while
+  allowing its logic to run in Jest without pulling in Functions/Admin ESM
+  dependencies.
+- A read-only GitHub Actions workflow now runs production dependency audits,
+  Jest, TypeScript, lint, Functions compilation, web export, iOS JavaScript
+  bundling, and Firestore/Realtime Database emulator rules tests. It does not
+  deploy. The workflow has been YAML-parsed and its commands passed locally;
+  GitHub has not run it yet.
+- Final local checks passed: 28 Jest suites / 153 tests, TypeScript, Functions
+  build, web static export (42 routes), iOS JavaScript bundle export (6.6 MB),
+  and Firebase emulator authorization tests. Lint has zero errors and seven
+  existing dynamic `require()` warnings. Expo Doctor remains 19/20 due to the
+  existing checked-in Android native project and app-config sync warning.
+- Web and iOS exports are local artifacts only. No production deploy, iOS
+  signed build, TestFlight upload, or physical iPhone regression run was done.
+
+## School trip integrity update - December 8, 2026
+
+- School trip start/end now use authenticated callable Functions. Starting a
+  trip checks the assigned driver and route, serializes concurrent starts with
+  a per-bus Firestore lock, and reuses the active trip on a retry by that
+  driver. Ending the trip completes it and releases the lock transactionally.
+- Bus reassignment checks the same locks, including buses staff are being moved
+  from. Firestore client rules now restrict trip create/update to admins so
+  clients cannot bypass the callable lock. Emulator tests cover driver-write
+  denial and continued admin access.
+- Local verification after this change passed: 28 Jest suites / 153 tests,
+  root TypeScript, Functions compilation, and Firestore/Realtime Database
+  emulator rules checks. `git diff --check` also passed.
+- The standalone validation tool timed out during its clean-install setup and
+  recorded no assertions; do not report that attempt as a clean-install pass.
+- These were initially source changes only. The previously built Android AAB
+  predates the callable client changes and has not been submitted. Old app
+  versions would lose direct trip writes when the stricter rules take effect.
+  Coordinate the Functions deployment, a compatible app release, and the rules
+  rollout; rebuild the store AAB from the final source.
+- A Firestore emulator check now exercises the callable handlers directly:
+  concurrent starts return the same trip ID, retries and trip completion work,
+  and unauthorized starts and finishes are denied. The callable response now
+  matches the app's expected `{ tripId }` shape.
+- Auth, Functions, Firestore, and Realtime Database emulators also verify the
+  callable HTTP transport with synthetic sign-ins: unauthenticated and
+  unassigned users are denied; an assigned driver can start and end a trip.
+  CI is configured to run this check on Node 24. Emulator coverage does not
+  replace production and physical-device verification.
+
+## Engineering verification update - December 9, 2026
+
+- Current local verification passed on Node 24: 30 Jest suites / 181 tests,
+  TypeScript, Functions compilation, lint (zero errors; seven dynamic-import
+  warnings), web static export (43 routes), and iOS JavaScript export (6.6 MB).
+- Expo SDK package versions now match the SDK's recommended versions. Expo
+  Doctor reports 19/20 checks; its remaining warning is that the checked-in
+  Android native project may not receive all dynamic app-config changes during
+  EAS builds. iOS has no checked-in native project and is generated by EAS.
+- Firestore and Realtime Database emulator checks passed, including service
+  preference updates without role changes, access boundaries, and school speed
+  visibility. The Auth/Functions/Firestore/Realtime Database emulator test
+  passed authenticated callable transport, assigned-driver authorization,
+  concurrent trip starts, idempotent retries, and trip completion/lock release.
+- Public account-deletion guidance and links were checked in the generated web
+  export. A live HEAD check on December 9 returned 404 for `/`, `/privacy`, and
+  `/delete-account` on `austangels.web.app`; hosting has not been deployed.
+  Root and Functions production dependency audits each reported zero
+  vulnerabilities. Development dependency advisories still need review.
+- These are local checks on the current uncommitted source. No production web
+  publication, signed iOS build, TestFlight upload, or remote GitHub Actions
+  run was performed. The owner confirmed the iPhone school trip and live
+  tracking flow before the production rules rollout; repeat the trip check once
+  under the deployed rules. Deployment status is recorded below.
+
+## School-trip production rollout - December 9, 2026
+
+- Deployed `startSchoolTrip` and `finishSchoolTrip` to Firebase project
+  `austangels`, region `us-central1`, using the current Node 24 Functions
+  source. `firebase functions:list` confirmed both callable Functions are
+  present after deployment.
+- The owner confirmed the updated iPhone app can start/finish a school trip and
+  receive live tracking before the rules cutover. These tests used the deployed
+  callables. The owner repeated the start/finish test after the rules cutover
+  and confirmed it still works.
+
+## Firestore rules rollout - December 10, 2026
+
+- Deployed only `firestore:rules` to `austangels` with
+  `firebase.cmd deploy --only firestore:rules --project austangels`.
+- Firestore compiled and released the rules successfully. School trip document
+  create/update is now admin-only; assigned drivers use the deployed
+  `startSchoolTrip` and `finishSchoolTrip` callables.
+- The deploy emitted five non-blocking warnings for unused helpers and an
+  invalid variable name in an unused helper. Those unused helpers were removed
+  in a follow-up rules update, whose dry run and deployment compiled cleanly.
+- Post-cutover iPhone start/finish test passed with an assigned QA driver and
+  bus, as reported by the owner. Continue using synthetic data for testing.
+
+## Incident assignment hardening - December 10, 2026
+
+- Incident creation now requires the driver or attendant to be assigned to the
+  referenced bus. Emulator cases pass for assigned and unassigned staff, wrong
+  bus, parent, and unauthenticated callers.
+- Deployed the tested Firestore rules update to `austangels`; no Functions,
+  indexes, or Hosting resources were included.

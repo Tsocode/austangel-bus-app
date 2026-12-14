@@ -10,6 +10,7 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
 import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
+import { MULTIPLE_ACTIVE_SCHOOL_TRIPS } from '@/utils/schoolTrips';
 import { withTimeout } from '@/utils/withTimeout';
 import { subscribeWithTimeout } from '@/utils/subscribeWithTimeout';
 import { getBus, listBusesForSchoolStaff } from '@/services/firestore/buses';
@@ -37,12 +38,14 @@ export default function AttendantScreen() {
   const [rosterReadyBusId, setRosterReadyBusId] = useState<string | null>(null);
   const [tripsReadyBusId, setTripsReadyBusId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [tripConflict, setTripConflict] = useState(false);
   const checkinPending = useRef(false);
   const assignmentKey = JSON.stringify([profile?.id, profile?.assignedBusId]);
   const isLoading = loadedAssignment !== assignmentKey;
   const rosterReady = !!bus?.id && rosterReadyBusId === bus.id;
   const tripsReady = !!bus?.id && tripsReadyBusId === bus.id;
   const checkinsReady = !!activeTrip?.id && checkinState?.tripId === activeTrip.id;
+  const displayedError = [errorMessage, tripConflict ? MULTIPLE_ACTIVE_SCHOOL_TRIPS : null].filter(Boolean).join(' ');
 
   useEffect(() => {
     let alive = true;
@@ -56,6 +59,7 @@ export default function AttendantScreen() {
     withTimeout(loadAssignedBus(), 'Loading the school bus timed out. Check your connection and retry.', 10_000).then((assignedBus) => {
       if (!alive) return;
       setErrorMessage(null);
+      setTripConflict(false);
       setRosterReadyBusId(null);
       setTripsReadyBusId(null);
       setCheckinState(null);
@@ -82,7 +86,15 @@ export default function AttendantScreen() {
       }, 'Roster loading timed out. Check your connection and retry.', 15_000);
       stopTrips = subscribeWithTimeout<Trip[]>((onValue, onError) => subscribeToBusTrips(assignedBus.id, onValue, onError), (trips) => {
         if (!alive) return;
-        const current = trips.sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))[0] ?? null;
+        if (trips.length > 1) {
+          setCheckinState(null);
+          setActiveTrip(null);
+          setTripsReadyBusId(null);
+          setTripConflict(true);
+          return;
+        }
+        const current = trips[0] ?? null;
+        setTripConflict(false);
         setCheckinState((previous) => previous?.tripId === current?.id ? previous : null);
         setActiveTrip(current);
         setTripsReadyBusId(assignedBus.id);
@@ -91,6 +103,7 @@ export default function AttendantScreen() {
           setTripsReadyBusId(null);
           setActiveTrip(null);
           setCheckinState(null);
+          setTripConflict(false);
           setErrorMessage(`Could not load school trips: ${error.message}`);
         }
       }, 'Trip status loading timed out. Check your connection and retry.', 15_000);
@@ -169,10 +182,11 @@ export default function AttendantScreen() {
           <Text style={[styles.subtitle, { color: theme.icon }]}>
             {bus ? `${bus.nickname || `Bus ${bus.id.slice(0, 6)}`} · ${!tripsReady ? 'Trip status unavailable or loading' : activeTrip ? 'Trip active' : 'Waiting for driver'}` : errorMessage ? 'School bus assignment unavailable.' : 'An administrator must assign you to a school bus.'}
           </Text>
-          {errorMessage ? <>
-            <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text>
+          {displayedError ? <>
+            <Text accessibilityRole="alert" style={styles.error}>{displayedError}</Text>
             <Button title="Retry school data" onPress={() => {
               setErrorMessage(null);
+              setTripConflict(false);
               setLoadedAssignment(null);
               setCheckinState(null);
               setRosterReadyBusId(null);

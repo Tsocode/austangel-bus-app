@@ -8,6 +8,7 @@ import {
   limit,
   getDocs,
   setDoc,
+  deleteField,
   onSnapshot,
   DocumentData,
   Unsubscribe,
@@ -134,6 +135,7 @@ export async function updateDriverLocation(
   location: {
     latitude: number;
     longitude: number;
+    timestamp: number;
     speed?: number;
     bearing?: number;
     accuracy?: number;
@@ -146,8 +148,10 @@ export async function updateDriverLocation(
       {
         userId: driverId,
         ...location,
+        speed: location.speed ?? deleteField(),
+        bearing: location.bearing ?? deleteField(),
+        accuracy: location.accuracy ?? deleteField(),
         status: "on_trip",
-        timestamp: Date.now(),
       },
       { merge: true }
     );

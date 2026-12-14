@@ -1,7 +1,7 @@
 const React = require('react');
 const Location = require('expo-location');
 const { useAuthContext } = require('../providers/AuthProvider');
-const { updateLiveLocation, updateLiveVehicleSpeed } = require('../services/realtime/locations');
+const { clearLiveVehicleSpeed, updateLiveLocation, updateLiveVehicleSpeed } = require('../services/realtime/locations');
 const DriverToolsScreen = require('../app/(tabs)/driver-tools').default;
 
 jest.mock('expo-location', () => ({
@@ -92,6 +92,66 @@ test('reports publication failure', async () => {
   cleanup();
 });
 
+test('reports stalled GPS writes despite new fixes and recovers after a confirmed write', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(position.timestamp);
+  const pending = [];
+  updateLiveLocation.mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+  const { statusSetter, retrySetter, startGps } = setup();
+  const cleanup = startGps();
+  await jest.advanceTimersByTimeAsync(0);
+  const onPosition = Location.watchPositionAsync.mock.calls[0][1];
+  for (let i = 0; i < 3; i++) {
+    await jest.advanceTimersByTimeAsync(5000);
+    onPosition({ ...position, timestamp: Date.now() });
+  }
+  expect(statusSetter).toHaveBeenLastCalledWith('GPS updates are not being confirmed. Check your connection or retry GPS.');
+  expect(retrySetter).toHaveBeenLastCalledWith(true);
+  await jest.advanceTimersByTimeAsync(5000);
+  onPosition({ ...position, timestamp: Date.now() });
+  expect(statusSetter).toHaveBeenLastCalledWith('GPS updates are not being confirmed. Check your connection or retry GPS.');
+  pending[pending.length - 1]();
+  await jest.advanceTimersByTimeAsync(0);
+  expect(statusSetter).toHaveBeenLastCalledWith(expect.stringMatching(/^GPS active/));
+  expect(retrySetter).toHaveBeenLastCalledWith(false);
+  cleanup();
+});
+
+test('does not report a GPS publish timeout after the watch is cleaned up', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(position.timestamp);
+  updateLiveLocation.mockReturnValue(new Promise(() => {}));
+  const { statusSetter, startGps } = setup();
+  const cleanup = startGps();
+  await jest.advanceTimersByTimeAsync(0);
+  cleanup();
+  await jest.advanceTimersByTimeAsync(15000);
+  expect(statusSetter).not.toHaveBeenCalledWith(
+    'GPS updates are not being confirmed. Check your connection or retry GPS.'
+  );
+});
+
+test('does not report a timeout when older fresh fixes are regularly confirmed', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(position.timestamp);
+  const pending = [];
+  updateLiveLocation.mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+  const { statusSetter, startGps } = setup();
+  const cleanup = startGps();
+  await jest.advanceTimersByTimeAsync(0);
+  const onPosition = Location.watchPositionAsync.mock.calls[0][1];
+  for (let i = 0; i < 4; i++) {
+    await jest.advanceTimersByTimeAsync(5000);
+    onPosition({ ...position, timestamp: Date.now() });
+    pending[i]();
+    await jest.advanceTimersByTimeAsync(0);
+  }
+  expect(statusSetter).not.toHaveBeenCalledWith(
+    'GPS updates are not being confirmed. Check your connection or retry GPS.'
+  );
+  cleanup();
+});
+
 test('permission denial offers a GPS retry', async () => {
   const { statusSetter, retrySetter, startGps } = setup();
   Location.requestForegroundPermissionsAsync.mockResolvedValue({ granted: false });
@@ -113,6 +173,43 @@ test('stale GPS data is not published as a fresh location', async () => {
   cleanup();
 });
 
+test.each([NaN, Infinity, -1, 361])('omits invalid GPS heading %s while publishing location', async (heading) => {
+  updateLiveLocation.mockResolvedValue();
+  const { startGps } = setup();
+  Location.getCurrentPositionAsync.mockResolvedValue({ ...position, coords: { ...position.coords, heading } });
+  const cleanup = startGps();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(updateLiveLocation).toHaveBeenCalledWith('bus-1', {
+    latitude: position.coords.latitude, longitude: position.coords.longitude, updatedAt: position.timestamp,
+  });
+  cleanup();
+});
+
+test.each([
+  [300, true],
+  [300.001, false],
+])('handles GPS speed %s km/h within database limits', async (speedKmh, isValid) => {
+  updateLiveLocation.mockResolvedValue();
+  const { statusSetter, startGps } = setup();
+  Location.getCurrentPositionAsync.mockResolvedValue({
+    ...position, coords: { ...position.coords, speed: speedKmh / 3.6 },
+  });
+  const cleanup = startGps();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (isValid) {
+    expect(updateLiveVehicleSpeed).toHaveBeenCalledWith('bus-1', {
+      speed: speedKmh, updatedAt: position.timestamp,
+    });
+    expect(clearLiveVehicleSpeed).not.toHaveBeenCalled();
+  } else {
+    expect(clearLiveVehicleSpeed).toHaveBeenCalledWith('bus-1');
+    expect(updateLiveVehicleSpeed).not.toHaveBeenCalled();
+  }
+  expect(updateLiveLocation).toHaveBeenCalledTimes(1);
+  expect(statusSetter).toHaveBeenLastCalledWith(expect.stringMatching(/^GPS active/));
+  cleanup();
+});
+
 test('a stale GPS update cannot be overwritten by an older successful publish', async () => {
   let resolvePublish;
   updateLiveLocation.mockReturnValue(new Promise((resolve) => { resolvePublish = resolve; }));
@@ -123,6 +220,32 @@ test('a stale GPS update cannot be overwritten by an older successful publish', 
   resolvePublish();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(statusSetter).toHaveBeenLastCalledWith('GPS location is stale or invalid. Check location services or retry GPS.');
+  cleanup();
+});
+
+test('ignores a delayed older fix without extending freshness or blocking later recovery', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(position.timestamp);
+  updateLiveLocation.mockResolvedValue();
+  const { statusSetter, startGps } = setup();
+  const cleanup = startGps();
+  await jest.advanceTimersByTimeAsync(0);
+  const onPosition = Location.watchPositionAsync.mock.calls[0][1];
+  await jest.advanceTimersByTimeAsync(1000);
+  onPosition({
+    ...position,
+    timestamp: position.timestamp - 1000,
+    coords: { ...position.coords, latitude: 7 },
+  });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(updateLiveLocation).toHaveBeenCalledTimes(1);
+  expect(statusSetter).toHaveBeenLastCalledWith(expect.stringMatching(/^GPS active/));
+  await jest.advanceTimersByTimeAsync(119001);
+  expect(statusSetter).toHaveBeenLastCalledWith('GPS location is stale. Check location services or retry GPS.');
+  onPosition({ ...position, timestamp: Date.now() });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(updateLiveLocation).toHaveBeenCalledTimes(2);
+  expect(statusSetter).toHaveBeenLastCalledWith(expect.stringMatching(/^GPS active/));
   cleanup();
 });
 

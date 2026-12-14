@@ -36,12 +36,6 @@ service cloud.firestore {
     function profileRoleIs(value) {
       return hasProfile() && fieldIs(profile(), 'role', value);
     }
-    function profileTravelRoleIs(value) {
-      return hasProfile() && fieldIs(profile(), 'travelRole', value);
-    }
-    function profileServiceIs(value) {
-      return hasProfile() && fieldIs(profile(), 'primaryService', value);
-    }
     function unchangedOptionalField(before, after, field) {
       return ((field in before) == (field in after)) &&
         (!(field in before) || after[field] == before[field]);
@@ -153,14 +147,6 @@ service cloud.firestore {
         (!('parentIds' in data) || (data.parentIds is list && data.parentIds.size() <= 200)) &&
         (!('updatedAt' in data) || data.updatedAt is number);
     }
-    function validStop(stop) {
-      return stop is map && stop.keys().hasOnly(['id','name','latitude','longitude','order']) &&
-        stop.keys().hasAll(['id','name','latitude','longitude','order']) &&
-        isString(stop.id,128) && isString(stop.name,120) &&
-        stop.latitude is number && stop.latitude >= -90 && stop.latitude <= 90 &&
-        stop.longitude is number && stop.longitude >= -180 && stop.longitude <= 180 &&
-        stop.order is number && stop.order >= 0;
-    }
     function validRoute(data) {
       return data.keys().hasOnly(['name','stops','parentIds','createdAt','updatedAt']) &&
         data.keys().hasAll(['name','stops']) && isString(data.name,120) &&
@@ -171,7 +157,6 @@ service cloud.firestore {
         (!('createdAt' in data) || data.createdAt is number) &&
         (!('updatedAt' in data) || data.updatedAt is number);
     }
-    function ownsTrip(data) { return signedIn() && data.passengerId == request.auth.uid; }
     function isUnassignedTrip(data) {
       // The booking callable writes driverId:null; this matches the driver's
       // availability query, which filters explicitly on driverId == null.
@@ -471,25 +456,10 @@ service cloud.firestore {
           resource.data.status == 'in_progress') ||
          (isSchoolParent() && 'busId' in resource.data &&
           busHasParent(resource.data.busId, request.auth.uid));
-      // Admins schedule/manage trips. An assigned driver may start and finish
-      // only their own bus trip; attendants get read access to active trips.
-      allow create: if isAdmin() && validSchoolTrip(request.resource.data) ||
-        (isSchoolDriver() && validSchoolTrip(request.resource.data) &&
-          request.resource.data.driverId == request.auth.uid &&
-          request.resource.data.status == 'in_progress' &&
-          isAssignedBusStaff(request.resource.data.busId) &&
-          busHasRoute(request.resource.data.busId, request.resource.data.routeId));
-      allow update: if isAdmin() && validSchoolTrip(request.resource.data) ||
-        (isSchoolDriver() && validSchoolTrip(request.resource.data) &&
-          resource.data.driverId == request.auth.uid &&
-          request.resource.data.driverId == resource.data.driverId &&
-          request.resource.data.busId == resource.data.busId &&
-          request.resource.data.routeId == resource.data.routeId &&
-          request.resource.data.createdAt == resource.data.createdAt &&
-          isAssignedBusStaff(resource.data.busId) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','startTime','endTime','updatedAt']) &&
-          ((resource.data.status == 'scheduled' && request.resource.data.status == 'in_progress') ||
-           (resource.data.status == 'in_progress' && request.resource.data.status in ['completed','cancelled'])));
+      // Drivers start/end trips through callable Functions, which coordinate
+      // the active-trip lock with the trip write in one server transaction.
+      allow create: if isAdmin() && validSchoolTrip(request.resource.data);
+      allow update: if isAdmin() && validSchoolTrip(request.resource.data);
       allow delete: if isAdmin();
     }
 
@@ -571,7 +541,8 @@ service cloud.firestore {
         request.resource.data.reportedBy == request.auth.uid &&
         request.resource.data.keys().hasOnly(['reportedBy','busId','description','type','createdAt','status']) &&
         isString(request.resource.data.description,2000) && isString(request.resource.data.busId,128) &&
-        request.resource.data.createdAt is number;
+        request.resource.data.createdAt is number &&
+        isAssignedBusStaff(request.resource.data.busId);
       allow update, delete: if isAdmin();
     }
 

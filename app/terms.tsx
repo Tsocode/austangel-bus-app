@@ -29,7 +29,7 @@ const sections = [
   },
   {
     title: 'Operator and support',
-    body: 'The owner has supplied AUSTANGEL NIG.LTD as the operator name and austangel2004@gmail.com as the support contact. Verify the registered legal name and confirm that the mailbox is monitored before publication. The operator, launch jurisdictions, school agreements, and final service terms require review.',
+    body: 'The owner identifies Austangel Nig Ltd as the Nigeria-based operator and austangelapp@gmail.com as the support contact. The exact CAC-registered name and address, and mailbox monitoring, must be confirmed. Nigeria and the United States are planned storefronts; the applicable jurisdictions, school agreements, and final service terms require review.',
   },
 ];
 
@@ -46,7 +46,7 @@ export default function TermsScreen() {
         </ThemedView>
         <ThemedView style={[styles.draft, { backgroundColor: theme.surfaceMuted, borderColor: '#b45309' }]}>
           <Text style={{ color: theme.text, lineHeight: 21 }}>
-            Draft only. These terms are not approved for publication or use as a binding agreement. Confirm the operator identity, support mailbox, launch regions, school agreements, and applicable legal terms with the owner and qualified counsel first.
+            Draft only. These terms are not approved for publication or use as a binding agreement. The operator is based in Nigeria and plans Nigeria and United States storefronts. Confirm the CAC-registered name and address, support mailbox monitoring, child-data safeguards, school agreements, and applicable legal terms with the owner and qualified counsel first.
           </Text>
         </ThemedView>
         {sections.map((section) => (

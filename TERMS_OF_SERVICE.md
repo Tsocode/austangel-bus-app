@@ -1,10 +1,10 @@
 # Austangel Service Terms — Draft for owner and legal review
 
-**Status: Draft; do not publish or use as a binding agreement yet.** The owner supplied the operator name **AUSTANGEL NIG.LTD** and support email **austangel2004@gmail.com**; verify the legal name against CAC records and confirm the mailbox is monitored. Nigeria, the United States, and the United Kingdom are provisional launch markets; exact availability, applicable jurisdictions, and final service/safety terms need owner and qualified-counsel review and reconciliation with any school or transportation contract.
+**Status: Draft; do not publish or use as a binding agreement yet.** The owner identifies the operator as **Austangel Nig Ltd**, based in Nigeria, and plans Nigeria and United States storefront availability. Confirm the exact CAC-registered name, address, and monitoring of **austangelapp@gmail.com**. Applicable jurisdictions, child-data authorization, and final service/safety terms need owner and qualified-counsel review and reconciliation with any school or transportation contract.
 
 ## 1. Operator and contact
 
-The service is operated by **AUSTANGEL NIG.LTD** (“Austangel,” “we,” or “us”), subject to verification of the exact registered name and status. For account, trip, safety, or privacy support, contact **[austangel2004@gmail.com](mailto:austangel2004@gmail.com)**. Confirm the mailbox is monitored before publication. No support phone is currently configured.
+The service is operated by **Austangel Nig Ltd** (“Austangel,” “we,” or “us”), using the owner-provided name pending confirmation against the CAC record. For account, trip, safety, or privacy support, contact **[austangelapp@gmail.com](mailto:austangelapp@gmail.com)**. Confirm the registered address and that this mailbox is monitored before publication. No support phone is currently configured.
 
 ## 2. Who may use the service
 
@@ -50,4 +50,4 @@ Do not use the app while driving in a way that distracts you. Do not misuse loca
 **Liability and warranty terms:** [Owner and qualified counsel must review]<br>
 **Effective date:** [Set after approval and publication]
 
-These draft terms are not a substitute for legal advice. Do not publish until the operator identity, support contact, jurisdiction, privacy notice, school agreements, and enabled travel/payment terms are confirmed.
+These draft terms are not a substitute for legal advice. Nigeria is the operator's base; Nigeria and the United States are planned storefronts, subject to actual store configuration. Do not publish until the operator identity/address, monitored support contact, applicable jurisdictions, child-data authority, privacy notice, school agreements, and enabled travel/payment terms are confirmed. Store availability alone does not establish compliance with applicable laws.

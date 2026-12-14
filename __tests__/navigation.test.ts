@@ -21,11 +21,14 @@ describe('navigation helpers', () => {
     expect(getLandingRouteForRole('admin')).toBe('/(tabs)/admin');
   });
 
-  it('keeps privacy and terms public before service selection', () => {
+  it('keeps disclosures public before service selection on web and native', () => {
     expect(isPublicUnauthenticatedRoute(['privacy'], 'web')).toBe(true);
     expect(isPublicUnauthenticatedRoute(['terms'], 'web')).toBe(true);
     expect(isPublicLegalRoute(['privacy'])).toBe(true);
     expect(isPublicLegalRoute(['terms'])).toBe(true);
+    expect(isPublicLegalRoute(['delete-account'])).toBe(true);
+    expect(isPublicUnauthenticatedRoute(['delete-account'], 'web')).toBe(true);
+    expect(isPublicUnauthenticatedRoute(['delete-account'], 'native')).toBe(true);
     expect(isPublicLegalRoute(['(tabs)', 'settings'])).toBe(false);
   });
 

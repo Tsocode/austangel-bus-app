@@ -13,6 +13,7 @@ import { Bus } from '@/models/bus';
 import { Checkin, CheckinType } from '@/models/checkin';
 import { Trip } from '@/models/trip';
 import { latestSchoolCheckins, schoolStudentKey } from '@/utils/schoolCheckins';
+import { MULTIPLE_ACTIVE_SCHOOL_TRIPS } from '@/utils/schoolTrips';
 import { isFreshLocationTimestamp } from '@/utils/locationFreshness';
 import { withTimeout } from '@/utils/withTimeout';
 import { subscribeWithTimeout } from '@/utils/subscribeWithTimeout';
@@ -34,6 +35,7 @@ type Coordinate = { latitude: number; longitude: number };
 type TripLocation = { tripId: string; coords: Coordinate; timestamp: number };
 const MAX_LOCATION_AGE_MS = 2 * 60 * 1000;
 const GPS_REQUEST_TIMEOUT_MS = 15_000;
+const GPS_PUBLISH_TIMEOUT_MS = 15_000;
 
 function isUsablePosition(position: Location.LocationObject): boolean {
   const { coords, timestamp } = position;
@@ -69,6 +71,7 @@ export default function DriverToolsScreen() {
   const [isSavingTrip, setIsSavingTrip] = useState(false);
   const [gpsNeedsRetry, setGpsNeedsRetry] = useState(false);
   const [gpsRetryCount, setGpsRetryCount] = useState(0);
+  const [tripConflict, setTripConflict] = useState(false);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const tripActionPending = useRef(false);
   const checkinPending = useRef(false);
@@ -87,6 +90,7 @@ export default function DriverToolsScreen() {
   const rosterReady = !!currentBusId && rosterReadyBusId === currentBusId;
   const tripsReady = !!currentBusId && tripsReadyBusId === currentBusId;
   const checkinsReady = !!activeTripId && checkinState?.tripId === activeTripId;
+  const displayedError = [errorMessage, tripConflict ? MULTIPLE_ACTIVE_SCHOOL_TRIPS : null].filter(Boolean).join(' ');
   const latestStatusByStudent = useMemo(() => {
     const checkins = checkinState && activeTripId === checkinState.tripId ? checkinState.items : [];
     return latestSchoolCheckins(checkins);
@@ -111,6 +115,7 @@ export default function DriverToolsScreen() {
     withTimeout(resolveBus(), 'Loading the school bus timed out. Check your connection and retry.', 10_000).then((nextBus) => {
       if (!alive) return;
       setErrorMessage(null);
+      setTripConflict(false);
       setRosterReadyBusId(null);
       setTripsReadyBusId(null);
       setBus(nextBus);
@@ -136,7 +141,16 @@ export default function DriverToolsScreen() {
       }, 'Roster loading timed out. Check your connection and retry.', 15_000);
       stopTrips = subscribeWithTimeout<Trip[]>((onValue, onError) => subscribeToBusTrips(nextBus.id, onValue, onError), (trips) => {
         if (!alive) return;
-        const current = trips.sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))[0] ?? null;
+        if (trips.length > 1) {
+          setCheckinState(null);
+          setActiveTrip(null);
+          setTripsReadyBusId(null);
+          setLocationStatus('Waiting for trip status before sharing GPS.');
+          setTripConflict(true);
+          return;
+        }
+        const current = trips[0] ?? null;
+        setTripConflict(false);
         setCheckinState((previous) => previous?.tripId === current?.id ? previous : null);
         setActiveTrip(current);
         setTripsReadyBusId(nextBus.id);
@@ -145,6 +159,7 @@ export default function DriverToolsScreen() {
           setTripsReadyBusId(null);
           setActiveTrip(null);
           setCheckinState(null);
+          setTripConflict(false);
           setLocationStatus('Waiting for trip status before sharing GPS.');
           setErrorMessage(`Could not load school trips: ${error.message}`);
         }
@@ -188,13 +203,30 @@ export default function DriverToolsScreen() {
     let publishSequence = 0;
     let subscription: Location.LocationSubscription | null = null;
     let freshnessTimer: ReturnType<typeof setTimeout> | undefined;
+    let publishTimer: ReturnType<typeof setTimeout> | undefined;
+    let publishFailed = false;
     let watchAbandoned = false;
     let watchReady = false;
     let latestPublishedAt: number | null = null;
+    let latestFixAt: number | null = null;
+    const armPublishTimer = () => {
+      clearTimeout(publishTimer);
+      publishTimer = setTimeout(() => {
+        publishTimer = undefined;
+        if (cancelled) return;
+        publishFailed = true;
+        setLocationStatus('GPS updates are not being confirmed. Check your connection or retry GPS.');
+        setGpsNeedsRetry(true);
+      }, GPS_PUBLISH_TIMEOUT_MS);
+    };
     const markStale = () => {
       publishSequence++;
       latestPublishedAt = null;
+      latestFixAt = null;
       clearTimeout(freshnessTimer);
+      clearTimeout(publishTimer);
+      publishTimer = undefined;
+      publishFailed = false;
       setLocation(null);
       setSpeedState(null);
       setLocationStatus('GPS location is stale. Check location services or retry GPS.');
@@ -222,26 +254,37 @@ export default function DriverToolsScreen() {
         if (cancelled) return;
         const publish = (position: Location.LocationObject) => {
           if (cancelled) return;
+          const { coords, timestamp } = position;
+          if (isUsablePosition(position) && latestFixAt !== null && timestamp < latestFixAt &&
+              isFreshLocationTimestamp(latestFixAt, Date.now(), MAX_LOCATION_AGE_MS)) {
+            return;
+          }
           const currentSequence = ++publishSequence;
           clearTimeout(freshnessTimer);
-          const { coords, timestamp } = position;
           latestPublishedAt = null;
           if (!isUsablePosition(position)) {
+            latestFixAt = null;
+            clearTimeout(publishTimer);
+            publishTimer = undefined;
+            publishFailed = false;
             setLocation(null);
             setSpeedState(null);
             setLocationStatus('GPS location is stale or invalid. Check location services or retry GPS.');
             setGpsNeedsRetry(true);
             return;
           }
+          latestFixAt = timestamp;
           const next = { latitude: coords.latitude, longitude: coords.longitude };
-          const nextSpeedKmh = coords.speed != null && Number.isFinite(coords.speed) && coords.speed >= 0
+          const nextSpeedKmh = coords.speed != null && Number.isFinite(coords.speed) &&
+            coords.speed >= 0 && coords.speed * 3.6 <= 300
             ? coords.speed * 3.6
             : null;
           setLocation({ tripId: activeTripId, coords: next, timestamp });
           if (activeTripId) {
             setSpeedState(nextSpeedKmh == null ? null : { tripId: activeTripId, speedKmh: nextSpeedKmh });
           }
-          setLocationStatus('Sending bus GPS...');
+          if (!publishFailed) setLocationStatus('Sending bus GPS...');
+          if (!publishTimer && !publishFailed) armPublishTimer();
           freshnessTimer = setTimeout(() => {
             if (cancelled || currentSequence !== publishSequence) return;
             markStale();
@@ -250,14 +293,19 @@ export default function DriverToolsScreen() {
           void Promise.all([
             updateLiveLocation(currentBusId, {
               ...next,
-              ...(coords.heading == null || coords.heading < 0 || coords.heading > 360 ? {} : { heading: coords.heading }),
+              ...(coords.heading == null || !Number.isFinite(coords.heading) ||
+                coords.heading < 0 || coords.heading > 360 ? {} : { heading: coords.heading }),
               updatedAt,
             }),
             nextSpeedKmh == null
               ? clearLiveVehicleSpeed(currentBusId)
               : updateLiveVehicleSpeed(currentBusId, { speed: nextSpeedKmh, updatedAt }),
           ]).then(() => {
-            if (!cancelled && currentSequence === publishSequence) {
+            if (cancelled) return;
+            if (currentSequence === publishSequence) {
+              clearTimeout(publishTimer);
+              publishTimer = undefined;
+              publishFailed = false;
               if (!isFreshLocationTimestamp(updatedAt, Date.now(), MAX_LOCATION_AGE_MS)) {
                 markStale();
                 return;
@@ -269,10 +317,16 @@ export default function DriverToolsScreen() {
               } else {
                 setLocationStatus('Starting GPS monitoring...');
               }
+            } else if (!publishFailed && publishTimer &&
+                isFreshLocationTimestamp(updatedAt, Date.now(), MAX_LOCATION_AGE_MS)) {
+              armPublishTimer();
             }
           }, (error) => {
             console.error('Could not publish live school bus GPS:', error);
             if (!cancelled && currentSequence === publishSequence) {
+              clearTimeout(publishTimer);
+              publishTimer = undefined;
+              publishFailed = true;
               setLocationStatus('GPS is on, but the bus location or speed could not be sent. Check your connection.');
               setGpsNeedsRetry(true);
             }
@@ -308,6 +362,7 @@ export default function DriverToolsScreen() {
         watchAbandoned = true;
         publishSequence++;
         clearTimeout(freshnessTimer);
+        clearTimeout(publishTimer);
         setLocation(null);
         setSpeedState(null);
         console.error('School bus GPS watch failed:', error);
@@ -321,6 +376,7 @@ export default function DriverToolsScreen() {
     return () => {
       cancelled = true;
       clearTimeout(freshnessTimer);
+      clearTimeout(publishTimer);
       subscription?.remove();
       if (locationSubscription.current === subscription) locationSubscription.current = null;
     };
@@ -378,7 +434,7 @@ export default function DriverToolsScreen() {
         if (!isUsablePosition(position)) {
           throw new Error('GPS location is stale or invalid. Check location services and try again.');
         }
-        await startSchoolTrip(assignedBus.id, assignedBus.routeId, staffId);
+        await startSchoolTrip(assignedBus.id);
       }
       Haptics.selectionAsync().catch(() => undefined);
     } catch (error) {
@@ -474,10 +530,11 @@ export default function DriverToolsScreen() {
                 <TextInput value={note} onChangeText={setNote} placeholder="Optional note for the next check-in" placeholderTextColor={theme.icon} style={[styles.input, { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }]} maxLength={500} />
               </View>
             </>}
-            {errorMessage ? <>
-              <Text accessibilityRole="alert" style={styles.error}>{errorMessage}</Text>
+            {displayedError ? <>
+              <Text accessibilityRole="alert" style={styles.error}>{displayedError}</Text>
               <Button title="Retry school data" onPress={() => {
                 setErrorMessage(null);
+                setTripConflict(false);
                 setLoadedAssignment(null);
                 setCheckinState(null);
                 setRosterReadyBusId(null);

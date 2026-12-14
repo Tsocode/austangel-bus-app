@@ -14,7 +14,7 @@
   },
   "main": "lib/index.js",
   "dependencies": {
-    "firebase-admin": "^13.6.0",
+    "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.0.0",
     "stripe": "^23.2.0"
   },
@@ -24,7 +24,6 @@
     "eslint": "^8.57.0",
     "eslint-config-google": "^0.14.0",
     "eslint-plugin-import": "^2.25.4",
-    "firebase-functions-test": "^3.4.1",
     "typescript": "^6.0.0"
   },
   "private": true

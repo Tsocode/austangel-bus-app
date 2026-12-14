@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 
 import { ContactActions } from '@/components/contact/ContactActions';
 import { ThemedText } from '@/components/ThemedText';
@@ -48,12 +48,12 @@ export default function PrivacyScreen() {
         </ThemedView>
         <View style={[styles.draft, { borderColor: '#b45309', backgroundColor: theme.surfaceMuted }]}>
           <Text style={{ color: theme.text, lineHeight: 21 }}>
-            Draft only. The owner has supplied the operator name and privacy/support email shown below; verify the legal name against CAC records and confirm the mailbox is monitored. Confirm launch jurisdictions, approve child-data consent/authorization and retention arrangements, and obtain legal review before publishing. Do not enter real student data until those safeguards are in place.
+            Draft only. The owner identifies Austangel Nig Ltd as a Nigeria-based operator and plans Nigeria and United States storefronts. Confirm the CAC-registered name and address, monitor the privacy contact, define child-data authority and retention, assess international data transfers, and obtain legal review before publishing. Do not enter real student data until the operator and school have approved the safeguards.
           </Text>
         </View>
         <ThemedView style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <ThemedText type="subtitle">Operator and contact</ThemedText>
-          <Text style={{ color: theme.text, lineHeight: 22 }}>AUSTANGEL NIG.LTD (owner-provided; confirm the exact CAC legal name before publication)</Text>
+          <Text style={{ color: theme.text, lineHeight: 22 }}>Austangel Nig Ltd (owner-provided; confirm the exact CAC legal name and registered address before publication)</Text>
           <ContactActions
             phoneNumber={supportPhone}
             email={supportEmail}
@@ -69,9 +69,18 @@ export default function PrivacyScreen() {
             <Text style={{ color: theme.text, lineHeight: 22 }}>{section.body}</Text>
           </ThemedView>
         ))}
+        <ThemedView style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <ThemedText type="subtitle">Nigeria and United States availability</ThemedText>
+          <Text style={{ color: theme.text, lineHeight: 22 }}>
+            The operator is based in Nigeria and plans to offer the app in Nigeria and the United States. Firebase/Google Cloud and map providers may process data outside Nigeria; the exact regions, recipients, transfer safeguards, legal bases, retention periods, and privacy-request process must be confirmed before this notice is published. Store availability does not by itself satisfy applicable privacy requirements.
+          </Text>
+        </ThemedView>
         <Text style={{ color: theme.icon, lineHeight: 21 }}>
           This notice remains a draft. See the full PRIVACY_POLICY.md draft for provider details and remaining release requirements.
         </Text>
+        <Link href="/delete-account" style={{ color: theme.tint, textDecorationLine: 'underline', fontWeight: '600' }}>
+          Account deletion guidance
+        </Link>
         <Pressable onPress={() => router.push('/terms')} accessibilityRole="link" style={styles.legalLink}>
           <Text style={{ color: theme.tint, textDecorationLine: 'underline', fontWeight: '600' }}>Read the terms of service</Text>
         </Pressable>

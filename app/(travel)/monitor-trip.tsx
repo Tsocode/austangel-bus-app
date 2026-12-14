@@ -28,6 +28,8 @@ import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useDistanceUnit } from '@/providers/UnitProvider';
 import { formatSpeed } from '@/utils/units';
+import { isFreshLocationTimestamp } from '@/utils/locationFreshness';
+import { getFreshTravelLocation, TravelLiveLocation } from '@/utils/travelLocation';
 import { TravelTrip } from '@/models/travel-trip';
 import { getTravelVehicleModelLabel } from '@/constants/travelVehicles';
 import {
@@ -62,13 +64,6 @@ if (Platform.OS !== 'web') {
   }
 }
 
-type LiveLocation = {
-  latitude: number;
-  longitude: number;
-  speed?: number;
-  timestamp?: number;
-};
-
 const EMPTY_TRIPS: TravelTrip[] = [];
 
 export default function MonitorTripScreen() {
@@ -89,7 +84,7 @@ export default function MonitorTripScreen() {
     available?: TravelTrip[];
     error?: string;
   } | null>(null);
-  const [locations, setLocations] = useState<Record<string, LiveLocation | null>>({});
+  const [locations, setLocations] = useState<Record<string, TravelLiveLocation | null>>({});
   const [busyTripId, setBusyTripId] = useState<string | null>(null);
   const [contactLoadingTripId, setContactLoadingTripId] = useState<string | null>(null);
   const [tripContacts, setTripContacts] = useState<Record<string, Awaited<ReturnType<typeof getTravelTripContact>>>>({});
@@ -163,7 +158,7 @@ export default function MonitorTripScreen() {
         trip.driverId!,
         (location) => setLocations((current) => ({
           ...current,
-          [trip.id]: location as LiveLocation | null,
+          [trip.id]: location,
         })),
         (error) => console.warn(`Could not subscribe to trip ${trip.id} location:`, error)
       )
@@ -181,6 +176,7 @@ export default function MonitorTripScreen() {
 
     let active = true;
     let locationSubscription: Location.LocationSubscription | null = null;
+    let latestFixAt: number | null = null;
 
     const beginLocationUpdates = async () => {
       try {
@@ -194,12 +190,27 @@ export default function MonitorTripScreen() {
           { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 10 },
           (position) => {
             if (!active) return;
-            void updateDriverLocation(uid, {
+            const fix = getFreshTravelLocation({
+              userId: uid,
+              tripId: activeDriverTripId,
               latitude: position.coords.latitude,
               longitude: position.coords.longitude,
-              speed: position.coords.speed ?? undefined,
-              bearing: position.coords.heading ?? undefined,
-              accuracy: position.coords.accuracy ?? undefined,
+              timestamp: position.timestamp,
+            }, activeDriverTripId, uid, Date.now());
+            if (!fix || (latestFixAt !== null && fix.timestamp < latestFixAt &&
+                isFreshLocationTimestamp(latestFixAt, Date.now(), 2 * 60_000))) {
+              console.warn('Ignored stale, invalid, or out-of-order travel GPS fix.');
+              return;
+            }
+            latestFixAt = fix.timestamp;
+            const { speed, heading, accuracy } = position.coords;
+            void updateDriverLocation(uid, {
+              latitude: fix.latitude,
+              longitude: fix.longitude,
+              timestamp: fix.timestamp,
+              speed: speed != null && Number.isFinite(speed) && speed >= 0 ? speed : undefined,
+              bearing: heading != null && Number.isFinite(heading) && heading >= 0 && heading <= 360 ? heading : undefined,
+              accuracy: accuracy != null && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : undefined,
               tripId: activeDriverTripId,
             }).catch((error) => console.error('Failed to publish travel driver location:', error));
           }
@@ -260,10 +271,14 @@ export default function MonitorTripScreen() {
   };
 
   const renderTrip = (trip: TravelTrip, available = false) => {
-    const location = locations[trip.id];
-    const hasFreshSpeed = trip.status === 'in_progress' &&
-      typeof location?.speed === 'number' && Number.isFinite(location.speed) && location.speed >= 0 &&
-      typeof location.timestamp === 'number' && clockNow - location.timestamp <= 30_000;
+    const rawLocation = locations[trip.id];
+    const location = trip.driverId
+      ? getFreshTravelLocation(rawLocation, trip.id, trip.driverId, clockNow)
+      : null;
+    const speed = location?.speed;
+    const speedKmh = trip.status === 'in_progress' &&
+      typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 &&
+      isFreshLocationTimestamp(location?.timestamp, clockNow, 30_000) ? speed * 3.6 : null;
     const actionIsBusy = busyTripId === trip.id;
     const canCancel = !isTravelDriver && ['requested', 'accepted'].includes(trip.status);
     const canContact = !available && ['accepted', 'in_progress'].includes(trip.status) &&
@@ -306,16 +321,18 @@ export default function MonitorTripScreen() {
             <Text style={[styles.locationText, { color: theme.text }]}>
               {location
                 ? `Driver at ${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}${location.timestamp ? ` · Updated ${new Date(location.timestamp).toLocaleTimeString()}` : ''}`
-                : 'Waiting for the driver’s live location…'}
+                : rawLocation
+                  ? 'Driver location is unavailable or out of date.'
+                  : 'Waiting for the driver’s live location…'}
             </Text>
           </View>
         )}
 
-        {canViewTravelSpeed && trip.status === 'in_progress' && hasFreshSpeed && (
+        {canViewTravelSpeed && speedKmh !== null && (
           <View style={[styles.locationBox, { backgroundColor: theme.surfaceMuted }]}>
             <MaterialIcons name="speed" size={18} color={theme.tint} />
             <Text style={[styles.locationText, { color: theme.text }]}>
-              {isTravelDriver ? 'Your GPS speed' : 'Driver speed'} · {formatSpeed(location!.speed! * 3.6, unit)}
+              {isTravelDriver ? 'Your GPS speed' : 'Driver speed'} · {formatSpeed(speedKmh, unit)}
             </Text>
           </View>
         )}
@@ -368,7 +385,9 @@ export default function MonitorTripScreen() {
 
   const allTrips = myTrips;
   const visibleMapTrip = trackableTrips[0];
-  const vehicleLocation = visibleMapTrip ? locations[visibleMapTrip.id] : null;
+  const vehicleLocation = visibleMapTrip?.driverId
+    ? getFreshTravelLocation(locations[visibleMapTrip.id], visibleMapTrip.id, visibleMapTrip.driverId, clockNow)
+    : null;
   const vehicleLatitude = vehicleLocation?.latitude;
   const vehicleLongitude = vehicleLocation?.longitude;
   const driverNeedsPickup = isTravelDriver && visibleMapTrip?.status === 'accepted';

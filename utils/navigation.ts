@@ -2,10 +2,10 @@ import type { Href } from 'expo-router';
 
 import { SchoolRole, TravelRole, ServiceType } from '@/models/user';
 
-/** Legal disclosures are public regardless of sign-in or selected service. */
+/** Public disclosures are accessible regardless of sign-in or selected service. */
 export function isPublicLegalRoute(segments: readonly string[]): boolean {
   const firstSegment = segments[0];
-  return firstSegment === 'privacy' || firstSegment === 'terms';
+  return firstSegment === 'privacy' || firstSegment === 'terms' || firstSegment === 'delete-account';
 }
 
 /** Public web pages must remain reachable before a visitor selects a service or signs in. */

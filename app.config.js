@@ -6,7 +6,7 @@ export default ({ config }) => {
   const iosMapsKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_API_KEY || legacyMapsKey;
   const webMapsKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY;
   const useGoogleMaps = process.env.EXPO_PUBLIC_MAPS_PROVIDER === 'google';
-  const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || 'austangel2004@gmail.com';
+  const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || 'austangelapp@gmail.com';
 
   return {
     ...config,

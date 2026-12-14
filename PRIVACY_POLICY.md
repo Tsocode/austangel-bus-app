@@ -1,8 +1,8 @@
 # Austangel Privacy Notice — Draft for owner and legal review
 
-**Status: Draft; do not publish yet.** The owner supplied the operator name **AUSTANGEL NIG.LTD** and privacy/support email **austangel2004@gmail.com**; verify the exact legal name against CAC records and confirm the mailbox is monitored. The owner identified Nigeria, the United States, and the United Kingdom as launch markets, with broader availability still to be decided. Child-data consent/authorization and the retention schedule still need owner, school, and legal review. The app does not currently capture a verifiable parental-consent record or automatically expire live-location and attendance data. Do not enter real student data until the operator and participating school have approved the required notices, authority, and retention arrangements.
+**Status: Draft; do not publish yet.** The owner identifies the operator as **Austangel Nig Ltd**, based in Nigeria, and plans to make the app available in the Nigeria and United States storefronts. Confirm the exact registered company name and address against CAC records, and confirm that **austangelapp@gmail.com** is monitored. Child-data authority/consent, the retention schedule, and the Nigeria-to-other-countries data-transfer basis still need owner, school, and legal review. The app does not currently capture a verifiable parental-consent record or automatically expire live-location and attendance data. Do not enter real student data until the operator and participating school have approved the required notices, authority, and retention arrangements.
 
-This notice describes the current Austangel app source and configured service. It must be checked against the exact release build and the operator's contracts before publication.
+This notice describes the current Austangel app source and configured service. It must be checked against the exact release build, Firebase/provider configuration, school contracts, and actual storefront country selections before publication. Store availability in Nigeria and the United States does not by itself establish compliance with every law applying to a user or school.
 
 ## Who this service is for
 
@@ -38,7 +38,13 @@ The app currently has **no automatic expiry/cleanup schedule** for live-location
 
 Children must not create accounts. The current app does not verify a parent's identity or record a specific parental-consent event before child information is entered. A parent/guardian must only provide information they are authorized to provide; a school must approve any school use and restrict access to staff with a legitimate transportation purpose. Until the operator and school document an appropriate notice, consent/authorization, access, correction, and retention process, use synthetic data for testing and do not enter real student data.
 
-If the service is used in the United States, the operator and school must assess applicable children's privacy and education-record requirements, including COPPA and FERPA, based on the actual deployment and relationship. The FTC explains limited circumstances in which a school can provide COPPA consent for a service used for the school's benefit and educational purpose; FERPA's school-official exception has conditions including school control and a legitimate educational interest. These are not automatically satisfied by using this app. See the official guidance linked below and obtain qualified legal review.
+For Nigeria, the operator and school must identify the lawful basis for each child-data use and determine whether consent is relied on. Where consent is the basis for processing a child's data, the Nigeria Data Protection Act addresses parent/guardian consent and appropriate age/consent verification, with limited statutory exceptions. The app does not currently record a specific parent/guardian authorization or verification event. The operator and participating school must establish and document their roles, notices, authority/consent process, and retention before using real student data.
+
+For United States availability, the operator and school must assess applicable children's privacy and education-record requirements, including COPPA and FERPA, based on the actual audience, knowledge, school relationship, and deployment. COPPA generally concerns information collected online from children under 13; the FTC says information an adult enters about a child on a general-audience service is not by itself covered in the same way. That does not resolve other child privacy or school-record duties. FERPA's school-official exception also has conditions, including school control and legitimate educational interest. These requirements are not automatically satisfied by using this app. Obtain qualified U.S. legal review before collecting real student data.
+
+## Nigeria operations and international processing
+
+Austangel Nig Ltd is based in Nigeria. The app uses Firebase/Google Cloud and may use map, place-search, routing, and payment providers depending on the installed build. Before launch, confirm the actual data-region settings and subprocessors, assess any transfer of personal data from Nigeria to another country, document the applicable transfer basis and safeguards, and disclose the confirmed information here. This draft does not claim that app data is stored only in Nigeria. The Nigeria Data Protection Act requires notice information such as controller identity/contact, purposes and lawful basis, recipients, rights, retention period, and complaint rights; the registered address, final bases, recipients/transfer details, retention periods, and operational request process still need confirmation.
 
 ## Retention and account deletion
 
@@ -54,18 +60,21 @@ The app uses Firebase Authentication, Firestore and Realtime Database rules, and
 
 ## Operator and contact
 
-**Legal service operator:** AUSTANGEL NIG.LTD (owner-provided; verify exact registered name and status)<br>
-**Privacy contact:** [austangel2004@gmail.com](mailto:austangel2004@gmail.com) (owner-provided; confirm monitoring)<br>
-**Support contact:** [austangel2004@gmail.com](mailto:austangel2004@gmail.com) (email only; no support phone configured)<br>
+**Legal service operator:** Austangel Nig Ltd (owner-provided; reconcile exact spelling, punctuation, and status with CAC records)<br>
+**Privacy contact:** [austangelapp@gmail.com](mailto:austangelapp@gmail.com) (owner-provided; confirm monitoring)<br>
+**Support contact:** [austangelapp@gmail.com](mailto:austangelapp@gmail.com) (email only; no support phone configured)<br>
 **Mailing address, if legally required:** [Owner must provide]<br>
-**Provisional launch markets:** Nigeria, United States, and United Kingdom; confirm exact availability and applicable jurisdictions with counsel before publication. Broader worldwide distribution is not yet confirmed.<br>
+**Planned storefronts:** Nigeria and United States (confirm actual country availability in App Store Connect and Google Play Console before publication)<br>
+**Registered business address:** [Owner must provide and confirm against CAC records]<br>
+**Nigeria data-protection complaint contact/process:** [Confirm current NDPC complaint information and the operator's process]<br>
 **Effective date:** [Set after approval and publication]
 
-Do not publish until the operator identity is verified, any required mailing address is supplied, launch jurisdictions are confirmed, and counsel approves the notice. Reconcile it with the iOS App Privacy details, Google Play Data safety form, the final app build, and any school/customer agreement.
+Do not publish until the registered operator/address and monitored contact are verified, child-data authority/consent and retention are defined, cross-border processing is assessed, storefront countries are set, and qualified counsel approves the notice. Reconcile it with the iOS App Privacy details, Google Play Data safety form, the final app build, and each school/customer agreement.
 
 ## Official and provider references
 
 - [FTC COPPA guidance for businesses and schools](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions)
+- [Nigeria Data Protection Act, 2023 (NDPC-hosted copy)](https://ndpc.gov.ng/wp-content/uploads/2024/03/Nigeria_Data_Protection_Act_2023.pdf)
 - [U.S. Department of Education FERPA overview](https://studentprivacy.ed.gov/ferpa)
 - [Firebase privacy and security](https://firebase.google.com/support/privacy)
 - [Google Maps Platform terms](https://cloud.google.com/maps-platform/terms)

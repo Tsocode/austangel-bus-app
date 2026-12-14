@@ -10,11 +10,12 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 
 import { Checkin, CheckinType } from '@/models/checkin';
 import { ChildProfile } from '@/models/child';
 import { Trip, TripShift } from '@/models/trip';
-import { db } from '@/services/firebase';
+import { db, functions } from '@/services/firebase';
 
 export type BusRosterStudent = ChildProfile & { parentId: string; displayName: string };
 
@@ -98,29 +99,23 @@ export function subscribeToTripCheckins(
   }, onError);
 }
 
-export async function startSchoolTrip(busId: string, routeId: string | undefined, driverId: string): Promise<string> {
+export async function startSchoolTrip(busId: string): Promise<string> {
   const now = Date.now();
   const hour = new Date(now).getHours();
   const shift: TripShift = hour < 12 ? 'AM' : 'PM';
   const currentDate = new Date(now);
   const date = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(currentDate.getDate()).padStart(2, '0')}`;
-  const trip = await addDoc(collection(db, 'trips'), {
-    busId,
-    routeId: routeId ?? '',
-    driverId,
-    date,
-    shift,
-    startTime: now,
-    status: 'in_progress',
-    createdAt: now,
-    updatedAt: now,
-  });
-  return trip.id;
+  const start = httpsCallable<{ busId: string; date: string; shift: TripShift }, { tripId: string }>(
+    functions,
+    'startSchoolTrip'
+  );
+  const result = await start({ busId, date, shift });
+  return result.data.tripId;
 }
 
 export async function finishSchoolTrip(tripId: string): Promise<void> {
-  const now = Date.now();
-  await updateDoc(doc(db, 'trips', tripId), { status: 'completed', endTime: now, updatedAt: now });
+  const finish = httpsCallable<{ tripId: string }, { success: boolean }>(functions, 'finishSchoolTrip');
+  await finish({ tripId });
 }
 
 export async function recordSchoolCheckin(

@@ -11,7 +11,8 @@
     "build:web": "expo export --platform web --output-dir dist",
     "lint": "expo lint app components",
     "test": "jest",
-    "test:firebase-rules": "firebase emulators:exec --project demo-austangel-rules --only firestore,database \"node scripts/test-firestore-rules.cjs\""
+    "test:firebase-rules": "firebase emulators:exec --project demo-austangel-rules --only firestore,database \"node scripts/test-firestore-rules.cjs\"",
+    "test:school-trip-functions": "firebase emulators:exec --project demo-austangel-trip-test --only auth,functions,firestore,database \"node scripts/test-school-trip-functions.cjs\""
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -22,7 +23,7 @@
     "@react-navigation/native": "^7.1.9",
     "@react-navigation/native-stack": "^7.3.13",
     "@stripe/stripe-react-native": "^0.82.0",
-    "expo": "~58.1.1",
+    "expo": "~58.1.2",
     "expo-blur": "^58.0.6",
     "expo-constants": "^58.0.16",
     "expo-dev-client": "~58.0.22",
@@ -31,21 +32,21 @@
     "expo-image": "~58.0.19",
     "expo-linking": "^58.0.17",
     "expo-location": "~58.0.24",
-    "expo-router": "~58.0.34",
+    "expo-router": "~58.0.35",
     "expo-splash-screen": "~58.0.15",
-    "expo-status-bar": "~58.0.5",
+    "expo-status-bar": "~58.0.6",
     "expo-symbols": "^58.0.5",
     "expo-system-ui": "^58.0.7",
     "expo-web-browser": "^58.1.0",
     "firebase": "^11.10.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-maps": "1.29.11",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-screens": "~4.30.1",
+    "react-native-screens": "~4.31.0",
     "react-native-vector-icons": "^10.2.0",
     "react-native-web": "^0.21.4",
     "react-native-webview": "14.0.1",
@@ -64,6 +65,12 @@
     "jest": "~30.5.2",
     "jest-expo": "~58.0.16",
     "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.7",
+    "@expo/fingerprint": {
+      "minimatch": "11.0.11"
+    }
   },
   "jest": {
     "preset": "jest-expo",

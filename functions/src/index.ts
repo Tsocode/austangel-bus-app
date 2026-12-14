@@ -9,7 +9,12 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import Stripe from 'stripe';
 import { resolveCancellationPayment } from './travelCancellation';
-import { calculateTravelFare, parseBookingInput, type TravelBookingInput } from './travelFare';
+import {
+  calculateTravelFare,
+  parseBookingInput,
+  TravelFareError,
+  type TravelBookingInput,
+} from './travelFare';
 
 initializeApp();
 setGlobalOptions({ maxInstances: 10 });
@@ -31,7 +36,21 @@ async function getTravelFare(input: TravelBookingInput) {
   if (!pricingSnapshot.exists) {
     throw new HttpsError('failed-precondition', 'Travel pricing has not been configured.');
   }
-  return calculateTravelFare(input, pricingSnapshot.data() ?? {});
+  try {
+    return calculateTravelFare(input, pricingSnapshot.data() ?? {});
+  } catch (error) {
+    if (error instanceof TravelFareError) throw new HttpsError(error.code, error.message);
+    throw error;
+  }
+}
+
+function parseTravelBookingInput(value: unknown): TravelBookingInput {
+  try {
+    return parseBookingInput(value);
+  } catch (error) {
+    if (error instanceof TravelFareError) throw new HttpsError(error.code, error.message);
+    throw error;
+  }
 }
 
 function isTravelPassengerProfile(user: Record<string, unknown> | undefined): boolean {
@@ -145,7 +164,10 @@ export const deleteMyAccount = onCall(async (request) => {
     db.doc(`drivers_public/${uid}`).get(),
   ]);
   const userData = userSnapshot.data() ?? {};
-  if (userData.role === 'admin' || userData.schoolRole === 'admin') {
+  // Check both the authoritative token claim and profile fields. A profile can
+  // be stale or incomplete; deleting an account with an admin claim would
+  // otherwise remove the last administrator despite the UI's warning.
+  if (request.auth.token.role === 'admin' || userData.role === 'admin' || userData.schoolRole === 'admin') {
     throw new HttpsError('failed-precondition', 'Transfer administrator access to another account before deleting this admin account.');
   }
 
@@ -283,7 +305,7 @@ export const deleteMyAccount = onCall(async (request) => {
 
 export const quoteTravelFare = onCall(async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to get a fare quote.');
-  const input = parseBookingInput(request.data);
+  const input = parseTravelBookingInput(request.data);
   return getTravelFare(input);
 });
 
@@ -339,7 +361,7 @@ export const createTravelBooking = onCall(async (request) => {
     throw new HttpsError('permission-denied', 'A travel passenger profile is required to book a trip.');
   }
 
-  const input = parseBookingInput(request.data);
+  const input = parseTravelBookingInput(request.data);
   const quote = await getTravelFare(input);
   const now = Date.now();
   const tripRef = db.collection('travelTrips').doc();
@@ -501,6 +523,134 @@ export const cancelTravelTrip = onCall(
   }
 );
 
+function requireSchoolDriverProfile(profile: Record<string, unknown> | undefined): void {
+  const schoolRole = profile?.schoolRole ?? profile?.role;
+  if (!profile || profile.primaryService === 'travel' || schoolRole !== 'driver') {
+    throw new HttpsError('permission-denied', 'A school driver account is required.');
+  }
+}
+
+function isValidLocalTripDate(date: unknown): date is string {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsedDate = new Date(`${date}T00:00:00.000Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date;
+}
+
+/** Create or reuse the bus's single active school trip. */
+export const startSchoolTrip = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before starting a school trip.');
+  const busId = request.data?.busId;
+  const date = request.data?.date;
+  const shift = request.data?.shift;
+  if (typeof busId !== 'string' || !busId.trim() || busId.length > 128 ||
+      !isValidLocalTripDate(date) || (shift !== 'AM' && shift !== 'PM')) {
+    throw new HttpsError('invalid-argument', 'Bus, date, and shift are required to start a trip.');
+  }
+  const driverId = request.auth.uid;
+  const normalizedBusId = busId.trim();
+  const busRef = db.doc(`buses/${normalizedBusId}`);
+  const userRef = db.doc(`users/${driverId}`);
+  const lockRef = db.doc(`schoolBusTripLocks/${normalizedBusId}`);
+  const tripRef = db.collection('trips').doc();
+  const tripId = await db.runTransaction(async (transaction) => {
+    const [busSnapshot, lockSnapshot, activeTrips, userSnapshot] = await Promise.all([
+      transaction.get(busRef),
+      transaction.get(lockRef),
+      transaction.get(db.collection('trips')
+        .where('busId', '==', normalizedBusId)
+        .where('status', '==', 'in_progress')),
+      transaction.get(userRef),
+    ]);
+    requireSchoolDriverProfile(userSnapshot.data());
+    if (!busSnapshot.exists) throw new HttpsError('not-found', 'Bus not found.');
+    const bus = busSnapshot.data() ?? {};
+    if (getBusAssignment(bus).driverId !== driverId) {
+      throw new HttpsError('permission-denied', 'You are not the assigned driver for this bus.');
+    }
+    if (typeof bus.routeId !== 'string' || !bus.routeId) {
+      throw new HttpsError('failed-precondition', 'This bus does not have an assigned route.');
+    }
+    const routeSnapshot = await transaction.get(db.doc(`routes/${bus.routeId}`));
+    if (!routeSnapshot.exists) throw new HttpsError('failed-precondition', 'The assigned route no longer exists.');
+
+    if (lockSnapshot.exists && activeTrips.size === 1) {
+      const activeTripId = lockSnapshot.get('tripId');
+      if (typeof activeTripId === 'string') {
+        const lockedTrip = activeTrips.docs.find((trip) => trip.id === activeTripId);
+        if (lockedTrip && lockedTrip.data().driverId === driverId) return activeTripId;
+      }
+    }
+
+    if (!activeTrips.empty) {
+      if (activeTrips.size !== 1 || activeTrips.docs[0].data().driverId !== driverId) {
+        throw new HttpsError('failed-precondition', 'An active trip already exists for this bus.');
+      }
+      const existingTripId = activeTrips.docs[0].id;
+      transaction.set(lockRef, { tripId: existingTripId, driverId, updatedAt: Date.now() });
+      return existingTripId;
+    }
+
+    const now = Date.now();
+    transaction.create(tripRef, {
+      busId: normalizedBusId,
+      routeId: bus.routeId,
+      driverId,
+      date,
+      shift,
+      startTime: now,
+      status: 'in_progress',
+      createdAt: now,
+      updatedAt: now,
+    });
+    transaction.set(lockRef, { tripId: tripRef.id, driverId, updatedAt: now });
+    return tripRef.id;
+  });
+  return { tripId };
+});
+
+/** Complete a driver's active school trip and release the bus lock atomically. */
+export const finishSchoolTrip = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before ending a school trip.');
+  const tripId = request.data?.tripId;
+  if (typeof tripId !== 'string' || !tripId.trim() || tripId.length > 128) {
+    throw new HttpsError('invalid-argument', 'A valid trip ID is required.');
+  }
+  const driverId = request.auth.uid;
+  const tripRef = db.doc(`trips/${tripId}`);
+  const userRef = db.doc(`users/${driverId}`);
+  return db.runTransaction(async (transaction) => {
+    const [tripSnapshot, userSnapshot] = await Promise.all([
+      transaction.get(tripRef),
+      transaction.get(userRef),
+    ]);
+    requireSchoolDriverProfile(userSnapshot.data());
+    if (!tripSnapshot.exists) throw new HttpsError('not-found', 'Trip not found.');
+    const trip = tripSnapshot.data() ?? {};
+    if (trip.driverId !== driverId) {
+      throw new HttpsError('permission-denied', 'You can only end your own school trip.');
+    }
+    if (typeof trip.busId !== 'string' || !trip.busId) {
+      throw new HttpsError('failed-precondition', 'The trip has no valid bus assignment.');
+    }
+    const lockRef = db.doc(`schoolBusTripLocks/${trip.busId}`);
+    const lockSnapshot = await transaction.get(lockRef);
+    if (trip.status !== 'in_progress') {
+      if (trip.status === 'completed') {
+        if (lockSnapshot.exists && lockSnapshot.get('tripId') === tripId) transaction.delete(lockRef);
+        return { success: true };
+      }
+      throw new HttpsError('failed-precondition', 'This trip is not active.');
+    }
+
+    const now = Date.now();
+    transaction.update(tripRef, { status: 'completed', endTime: now, updatedAt: now });
+    if (lockSnapshot.exists && lockSnapshot.get('tripId') === tripId) {
+      transaction.delete(lockRef);
+    }
+    return { success: true };
+  });
+});
+
 function getBusAssignment(data: Record<string, unknown> | undefined) {
   const bus = data ?? {};
   const attendants = Array.isArray(bus.assignedAttendants)
@@ -545,6 +695,7 @@ export const assignSchoolBusFleet = onCall(async (request) => {
     const activeTrips = await transaction.get(db.collection('trips')
       .where('busId', '==', normalizedBusId)
       .where('status', '==', 'in_progress'));
+    const targetTripLock = await transaction.get(db.doc(`schoolBusTripLocks/${normalizedBusId}`));
     const routeSnapshot = normalizedRouteId ? await transaction.get(db.doc(`routes/${normalizedRouteId}`)) : null;
     const targetSnapshot = allBusesSnapshot.docs.find((bus) => bus.id === normalizedBusId);
     if (!targetSnapshot) throw new HttpsError('not-found', 'Bus not found.');
@@ -556,7 +707,7 @@ export const assignSchoolBusFleet = onCall(async (request) => {
     const assignmentsChanged = (targetData.driverId ?? null) !== normalizedDriverId ||
       (targetData.routeId ?? null) !== normalizedRouteId ||
       JSON.stringify([...currentAttendants].sort()) !== JSON.stringify([...normalizedAttendants].sort());
-    if (activeTrips.size && assignmentsChanged) {
+    if ((activeTrips.size || targetTripLock.exists) && assignmentsChanged) {
       throw new HttpsError('failed-precondition', 'End the active trip before changing this bus assignment.');
     }
 
@@ -608,7 +759,10 @@ export const assignSchoolBusFleet = onCall(async (request) => {
     const sourceActiveTrips = await Promise.all(changedSourceBuses.map((id) =>
       transaction.get(db.collection('trips').where('busId', '==', id).where('status', '==', 'in_progress'))
     ));
-    if (sourceActiveTrips.some((trips) => !trips.empty)) {
+    const sourceTripLocks = await Promise.all(changedSourceBuses.map((id) =>
+      transaction.get(db.doc(`schoolBusTripLocks/${id}`))
+    ));
+    if (sourceActiveTrips.some((trips) => !trips.empty) || sourceTripLocks.some((lock) => lock.exists)) {
       throw new HttpsError('failed-precondition', 'End the active trip before moving staff from another bus.');
     }
 
