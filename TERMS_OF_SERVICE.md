@@ -1,10 +1,10 @@
 # Austangel Service Terms — Draft for owner and legal review
 
-**Status: Draft; do not publish or use as a binding agreement yet.** The owner identifies the operator as **Austangel Nig Ltd**, based in Nigeria, and plans Nigeria and United States storefront availability. Confirm the exact CAC-registered name, address, and monitoring of **austangelapp@gmail.com**. Applicable jurisdictions, child-data authorization, and final service/safety terms need owner and qualified-counsel review and reconciliation with any school or transportation contract.
+**Status: Draft; do not publish or use as a binding agreement yet.** CAC Public Search shows **AUSTANGEL NIGERIA LIMITED**, RC **496600**, status **ACTIVE**. The owner provides the registered address as **House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104**; confirm this exact wording against the company certificate or certified extract and confirm the postal code for this premises before publication. The support mailbox **austangelapp@gmail.com** has been test-messaged and a reply was confirmed. Applicable jurisdictions, child-data authorization, and final service/safety terms need owner and qualified-counsel review and reconciliation with any school or transportation contract.
 
 ## 1. Operator and contact
 
-The service is operated by **Austangel Nig Ltd** (“Austangel,” “we,” or “us”), using the owner-provided name pending confirmation against the CAC record. For account, trip, safety, or privacy support, contact **[austangelapp@gmail.com](mailto:austangelapp@gmail.com)**. Confirm the registered address and that this mailbox is monitored before publication. No support phone is currently configured.
+The service is operated by **AUSTANGEL NIGERIA LIMITED** (RC **496600**) (“Austangel,” “we,” or “us”), as shown in CAC Public Search. The owner provides the registered address as House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104; confirm this exact wording against the company certificate or certified extract and confirm the postal code for this premises before publication. For account, trip, safety, or privacy support, contact **[austangelapp@gmail.com](mailto:austangelapp@gmail.com)**. The owner confirmed a test message was received and replied to. No support phone is currently configured.
 
 ## 2. Who may use the service
 

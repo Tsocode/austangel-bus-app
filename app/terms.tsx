@@ -29,7 +29,7 @@ const sections = [
   },
   {
     title: 'Operator and support',
-    body: 'The owner identifies Austangel Nig Ltd as the Nigeria-based operator and austangelapp@gmail.com as the support contact. The exact CAC-registered name and address, and mailbox monitoring, must be confirmed. Nigeria and the United States are planned storefronts; the applicable jurisdictions, school agreements, and final service terms require review.',
+    body: 'CAC Public Search shows AUSTANGEL NIGERIA LIMITED (RC 496600), active. The owner provides the registered address as House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104; verify it against the company extract and confirm the postcode for this premises. The owner confirmed a support mailbox receipt/reply test. Nigeria and the United States are planned storefronts; applicable jurisdictions, school agreements, and final service terms require review.',
   },
 ];
 
@@ -46,7 +46,7 @@ export default function TermsScreen() {
         </ThemedView>
         <ThemedView style={[styles.draft, { backgroundColor: theme.surfaceMuted, borderColor: '#b45309' }]}>
           <Text style={{ color: theme.text, lineHeight: 21 }}>
-            Draft only. These terms are not approved for publication or use as a binding agreement. The operator is based in Nigeria and plans Nigeria and United States storefronts. Confirm the CAC-registered name and address, support mailbox monitoring, child-data safeguards, school agreements, and applicable legal terms with the owner and qualified counsel first.
+            Draft only. These terms are not approved for publication or use as a binding agreement. CAC Public Search shows AUSTANGEL NIGERIA LIMITED (RC 496600), active. The owner provides its registered address as House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104; verify against the company extract and confirm the postcode for this premises. Nigeria and United States storefronts are planned. Confirm child-data safeguards, school agreements, and applicable legal terms with the owner and qualified counsel first.
           </Text>
         </ThemedView>
         {sections.map((section) => (

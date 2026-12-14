@@ -1,6 +1,6 @@
 # Austangel Privacy Notice — Draft for owner and legal review
 
-**Status: Draft; do not publish yet.** The owner identifies the operator as **Austangel Nig Ltd**, based in Nigeria, and plans to make the app available in the Nigeria and United States storefronts. Confirm the exact registered company name and address against CAC records, and confirm that **austangelapp@gmail.com** is monitored. Child-data authority/consent, the retention schedule, and the Nigeria-to-other-countries data-transfer basis still need owner, school, and legal review. The app does not currently capture a verifiable parental-consent record or automatically expire live-location and attendance data. Do not enter real student data until the operator and participating school have approved the required notices, authority, and retention arrangements.
+**Status: Draft; do not publish yet.** CAC Public Search shows **AUSTANGEL NIGERIA LIMITED**, RC **496600**, status **ACTIVE**. The owner provides the registered address as **House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104**; confirm this exact wording against the company certificate or certified extract and confirm the postal code for this premises before publication. The owner plans Nigeria and United States storefront availability. The support/privacy mailbox **austangelapp@gmail.com** has been test-messaged and a reply was confirmed. Child-data authority/consent, the retention schedule, and the Nigeria-to-other-countries data-transfer basis still need owner, school, and legal review. The app does not currently capture a verifiable parental-consent record or automatically expire live-location and attendance data. Do not enter real student data until the operator and participating school have approved the required notices, authority, and retention arrangements.
 
 This notice describes the current Austangel app source and configured service. It must be checked against the exact release build, Firebase/provider configuration, school contracts, and actual storefront country selections before publication. Store availability in Nigeria and the United States does not by itself establish compliance with every law applying to a user or school.
 
@@ -44,7 +44,7 @@ For United States availability, the operator and school must assess applicable c
 
 ## Nigeria operations and international processing
 
-Austangel Nig Ltd is based in Nigeria. The app uses Firebase/Google Cloud and may use map, place-search, routing, and payment providers depending on the installed build. Before launch, confirm the actual data-region settings and subprocessors, assess any transfer of personal data from Nigeria to another country, document the applicable transfer basis and safeguards, and disclose the confirmed information here. This draft does not claim that app data is stored only in Nigeria. The Nigeria Data Protection Act requires notice information such as controller identity/contact, purposes and lawful basis, recipients, rights, retention period, and complaint rights; the registered address, final bases, recipients/transfer details, retention periods, and operational request process still need confirmation.
+AUSTANGEL NIGERIA LIMITED (RC 496600) is based in Nigeria. The app uses Firebase/Google Cloud and may use map, place-search, routing, and payment providers depending on the installed build. Before launch, confirm the actual data-region settings and subprocessors, assess any transfer of personal data from Nigeria to another country, document the applicable transfer basis and safeguards, and disclose the confirmed information here. This draft does not claim that app data is stored only in Nigeria. The Nigeria Data Protection Act requires notice information such as controller identity/contact, purposes and lawful basis, recipients, rights, retention period, and complaint rights; final bases, recipients/transfer details, retention periods, and operational request process still need confirmation.
 
 ## Retention and account deletion
 
@@ -60,12 +60,12 @@ The app uses Firebase Authentication, Firestore and Realtime Database rules, and
 
 ## Operator and contact
 
-**Legal service operator:** Austangel Nig Ltd (owner-provided; reconcile exact spelling, punctuation, and status with CAC records)<br>
-**Privacy contact:** [austangelapp@gmail.com](mailto:austangelapp@gmail.com) (owner-provided; confirm monitoring)<br>
-**Support contact:** [austangelapp@gmail.com](mailto:austangelapp@gmail.com) (email only; no support phone configured)<br>
-**Mailing address, if legally required:** [Owner must provide]<br>
+**Legal service operator:** AUSTANGEL NIGERIA LIMITED (RC 496600; CAC Public Search shows ACTIVE)<br>
+**Privacy contact:** [austangelapp@gmail.com](mailto:austangelapp@gmail.com) (mailbox receipt and reply test confirmed by owner)<br>
+**Support contact:** [austangelapp@gmail.com](mailto:austangelapp@gmail.com) (mailbox receipt and reply test confirmed by owner; no support phone configured)<br>
+**Mailing address, if legally required:** House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104 (owner-provided; confirm postal code for this premises with NIPOST)<br>
 **Planned storefronts:** Nigeria and United States (confirm actual country availability in App Store Connect and Google Play Console before publication)<br>
-**Registered business address:** [Owner must provide and confirm against CAC records]<br>
+**Registered business address:** House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104 (owner-provided; confirm exact wording against the company extract and postal code for this premises with NIPOST)<br>
 **Nigeria data-protection complaint contact/process:** [Confirm current NDPC complaint information and the operator's process]<br>
 **Effective date:** [Set after approval and publication]
 

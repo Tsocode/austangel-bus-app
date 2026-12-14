@@ -7,19 +7,23 @@ arrangements below and the required app/backend controls are implemented.
 
 ## Operator verification
 
-The owner identifies the operator as **Austangel Nig Ltd**, based in Nigeria,
-and the planned storefronts as Nigeria and the United States. Before publishing
-that information:
+CAC Public Search shows **AUSTANGEL NIGERIA LIMITED**, RC **496600**, status
+**ACTIVE**. The owner provides the registered address as **House B4, Carlton
+Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104**; confirm the exact wording
+against the company certificate or certified extract and confirm the postal
+code for this premises with NIPOST. The
+planned storefronts are Nigeria and the United States. Before publishing that
+information:
 
-1. Search the exact company name or RC number in the official [CAC Public
-   Search](https://icrp.cac.gov.ng/public-search/).
-2. Compare the result with the company's CAC certificate or certified extract.
-   Copy the registered name, punctuation, company number, and registered
-   address exactly. Do not use third-party directory results as proof.
-3. Confirm that `austangelapp@gmail.com` is a privacy/support inbox that an
-   authorized person checks regularly. Send a harmless test message from a
-   separate account and verify receipt and response; never include student data.
-4. Add the confirmed details and a real privacy-request handling process to
+1. Compare the CAC Public Search result with the company's CAC certificate or
+   certified extract. Copy the registered name, punctuation, company number,
+   and registered address exactly. Do not use third-party directory results as
+   proof.
+2. The owner confirmed that a harmless test message to
+   `austangelapp@gmail.com` was received and replied to. Establish who checks the
+   inbox and how privacy requests are tracked and handled; never include
+   student data in tests.
+3. Add the confirmed details and a real privacy-request handling process to
    the policy and store listings.
 
 ## Proposed child-data authorization process
