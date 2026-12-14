@@ -48,12 +48,12 @@ export default function PrivacyScreen() {
         </ThemedView>
         <View style={[styles.draft, { borderColor: '#b45309', backgroundColor: theme.surfaceMuted }]}>
           <Text style={{ color: theme.text, lineHeight: 21 }}>
-            Draft only. CAC Public Search shows AUSTANGEL NIGERIA LIMITED (RC 496600), active. The owner provides the registered address as House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104; verify it against the company extract and confirm the postcode for this premises before publication. The support mailbox has passed an owner-reported receipt/reply test. Define child-data authority and retention, assess international data transfers, and obtain legal review before publishing. Do not enter real student data until the operator and school have approved the safeguards.
+            Draft only. CAC Public Search shows AUSTANGEL NIGERIA LIMITED (RC 496600), active. The owner confirmed the registered address against the company extract as House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria. Confirm the six-digit postcode for this premises before publication. The support mailbox has passed an owner-reported receipt/reply test. Define child-data authority and retention, assess international data transfers, and obtain legal review before publishing. Do not enter real student data until the operator and school have approved the safeguards.
           </Text>
         </View>
         <ThemedView style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <ThemedText type="subtitle">Operator and contact</ThemedText>
-          <Text style={{ color: theme.text, lineHeight: 22 }}>AUSTANGEL NIGERIA LIMITED (RC 496600; active in CAC Public Search). Registered address provided by the owner: House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104; confirm against the company extract and verify the postcode for this premises before publication.</Text>
+          <Text style={{ color: theme.text, lineHeight: 22 }}>AUSTANGEL NIGERIA LIMITED (RC 496600; active in CAC Public Search). Registered address confirmed by the owner against the company extract: House B4, Carlton Gate, Chevron Drive, Lekki, Lagos, Nigeria. Confirm the six-digit postcode for this premises before publication.</Text>
           <ContactActions
             phoneNumber={supportPhone}
             email={supportEmail}

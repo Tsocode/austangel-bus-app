@@ -44,8 +44,8 @@ export default function TravelLayout() {
             onPress={() => router.push('/(auth)/select-service')}
             accessibilityRole="button"
             accessibilityLabel="Switch service"
-            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10 }}>
-            <Text style={{ color: theme.colors.primary, fontSize: 14, fontWeight: '700' }}>Switch service</Text>
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, maxWidth: 150 }}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: theme.colors.primary, fontSize: 14, fontWeight: '700' }}>Switch service</Text>
           </Pressable>
         ),
         tabBarPosition: isWideWeb ? 'left' : 'bottom',

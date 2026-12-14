@@ -8,16 +8,16 @@ arrangements below and the required app/backend controls are implemented.
 ## Operator verification
 
 CAC Public Search shows **AUSTANGEL NIGERIA LIMITED**, RC **496600**, status
-**ACTIVE**. The owner provides the registered address as **House B4, Carlton
-Gate, Chevron Drive, Lekki, Lagos, Nigeria 106104**; confirm the exact wording
-against the company certificate or certified extract and confirm the postal
-code for this premises with NIPOST. The
+**ACTIVE**. The owner confirmed the registered address against the company
+certificate/extract as **House B4, Carlton Gate, Chevron Drive, Lekki, Lagos,
+Nigeria**. Confirm the six-digit postcode for this premises with NIPOST. The
 planned storefronts are Nigeria and the United States. Before publishing that
 information:
 
 1. Compare the CAC Public Search result with the company's CAC certificate or
    certified extract. Copy the registered name, punctuation, company number,
-   and registered address exactly. Do not use third-party directory results as
+   and registered address exactly. The owner has confirmed the address against
+   the company certificate/extract. Do not use third-party directory results as
    proof.
 2. The owner confirmed that a harmless test message to
    `austangelapp@gmail.com` was received and replied to. Establish who checks the

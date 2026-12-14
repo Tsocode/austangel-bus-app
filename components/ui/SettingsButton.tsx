@@ -15,7 +15,7 @@ export function SettingsButton({ style }: { style?: StyleProp<ViewStyle> }) {
 
   return (
     <Pressable style={[styles.switchButton, { backgroundColor: theme.surface, borderColor: theme.border }, style]} onPress={() => router.push('/(auth)/select-service')} accessibilityRole="button" accessibilityLabel="Switch service" hitSlop={8}>
-      <MaterialIcons name="swap-horiz" size={17} color={theme.tint} /><Text style={{ color: theme.tint, fontSize: 12, fontWeight: '700', marginLeft: 4 }}>Switch</Text>
+      <MaterialIcons name="swap-horiz" size={17} color={theme.tint} /><Text numberOfLines={1} adjustsFontSizeToFit style={{ color: theme.tint, fontSize: 12, fontWeight: '700', marginLeft: 4 }}>Switch</Text>
     </Pressable>
   );
 }

@@ -256,8 +256,8 @@ export default function SettingsScreen() {
         <View style={[styles.switchServiceIcon, { backgroundColor: `${theme.tint}18` }]}>
           <MaterialIcons name="swap-horiz" size={22} color={theme.tint} />
         </View>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={[styles.switchServiceTitle, { color: palette.textStrong }]}>Switch service</Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.switchServiceTitle, { color: palette.textStrong }]}>Switch service</Text>
           <Text style={{ color: palette.textMuted, fontSize: 13 }}>
             Currently using {primaryService === 'travel' ? 'Austangel Travel' : 'School Transport'}
           </Text>

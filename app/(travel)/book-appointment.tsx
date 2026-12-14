@@ -410,7 +410,7 @@ function Field({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { width: '100%', alignSelf: 'center', maxWidth: 760, paddingHorizontal: Layout.pageGutter, paddingTop: 20, paddingBottom: 36, gap: 8 },
+  content: { width: '100%', alignSelf: 'center', maxWidth: 760, paddingHorizontal: Layout.pageGutter, paddingTop: 8, paddingBottom: 36, gap: 8 },
   webContent: { paddingTop: 36, paddingBottom: 52 },
   field: { marginBottom: 16, flex: 1 },
   label: { fontSize: 13, fontWeight: '600', marginBottom: 7 },
